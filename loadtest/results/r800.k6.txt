@@ -8,35 +8,35 @@
  Container notificationservice-migrate-1 Exited 
  Container notificationservice-api-1 Waiting 
  Container notificationservice-api-1 Healthy 
- Container notificationservice-k6-run-6283646c6168 Creating 
- Container notificationservice-k6-run-6283646c6168 Created 
-time="2026-12-04T19:15:13Z" level=warning msg="Insufficient VUs, reached 500 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=constant_rate
+ Container notificationservice-k6-run-4ff77d079091 Creating 
+ Container notificationservice-k6-run-4ff77d079091 Created 
+time="2026-12-04T21:26:18Z" level=warning msg="Insufficient VUs, reached 2000 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=constant_rate
 
 
   █ TOTAL RESULTS 
 
-    checks_total.......: 58398   483.399131/s
-    checks_succeeded...: 100.00% 58398 out of 58398
-    checks_failed......: 0.00%   0 out of 58398
+    checks_total.......: 47008   380.59477/s
+    checks_succeeded...: 100.00% 47008 out of 47008
+    checks_failed......: 0.00%   0 out of 47008
 
     ✓ status is 202
 
     HTTP
-    http_req_duration..............: avg=1s p(50)=972ms    p(95)=1.4s p(99)=1.61s max=1.71s
-      { expected_response:true }...: avg=1s p(50)=972ms    p(95)=1.4s p(99)=1.61s max=1.71s
-    http_req_failed................: 0.00% 0 out of 58398
-    http_reqs......................: 58398 483.399131/s
+    http_req_duration..............: avg=4.64s p(50)=4.78s p(95)=7.43s p(99)=8.91s max=9.11s
+      { expected_response:true }...: avg=4.64s p(50)=4.78s p(95)=7.43s p(99)=8.91s max=9.11s
+    http_req_failed................: 0.00%  0 out of 47008
+    http_reqs......................: 47008  380.59477/s
 
     EXECUTION
-    dropped_iterations.............: 37605 311.281625/s
-    iteration_duration.............: avg=1s p(50)=972.74ms p(95)=1.4s p(99)=1.61s max=1.72s
-    iterations.....................: 58398 483.399131/s
-    vus............................: 498   min=141        max=500
-    vus_max........................: 500   min=142        max=500
+    dropped_iterations.............: 48992  396.657993/s
+    iteration_duration.............: avg=4.65s p(50)=4.78s p(95)=7.43s p(99)=8.91s max=9.11s
+    iterations.....................: 47008  380.59477/s
+    vus............................: 301    min=105        max=2000
+    vus_max........................: 2000   min=109        max=2000
 
     NETWORK
-    data_received..................: 11 MB 87 kB/s
-    data_sent......................: 19 MB 154 kB/s
+    data_received..................: 8.5 MB 69 kB/s
+    data_sent......................: 15 MB  121 kB/s
 
 
 

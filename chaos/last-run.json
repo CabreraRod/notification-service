@@ -1,27 +1,37 @@
 {
-  "accepted": 8959,
-  "delivered": 8780,
-  "dead": 179,
+  "accepted": 8894,
+  "delivered": 8735,
+  "dead": 159,
   "lost": 0,
   "unexpected": 0,
-  "started_at": "2026-12-04T19:03:46.7283494Z",
+  "started_at": "2026-12-04T21:11:57.7108453Z",
   "load_duration": "3m0s",
   "rate_per_second": 50,
-  "rejected_during_faults": 29,
+  "requests_scheduled": 9000,
+  "requests_sent": 8942,
+  "rejected": {
+    "count": 48,
+    "by_cause": {
+      "status 500": 48
+    },
+    "first_at": "1m10s",
+    "last_at": "1m11s"
+  },
   "faults": [
-    "t+20s kill worker",
-    "t+50s kill relay",
-    "t+1m19s restart postgres",
-    "t+1m50s restart redpanda",
-    "t+2m20s kill worker"
+    "t+18s kill worker",
+    "t+43s kill relay",
+    "t+1m8s restart postgres",
+    "t+1m34s stop worker (SIGTERM)",
+    "t+1m59s restart redpanda",
+    "t+2m24s kill worker"
   ],
-  "seconds_to_drain_after_load": 48.3614493,
-  "receiver_acknowledged": 8780,
-  "receiver_unique": 8780,
-  "receiver_duplicates": 0,
+  "seconds_to_drain_after_load": 49.7954023,
+  "receiver_acknowledged": 8737,
+  "receiver_unique": 8735,
+  "receiver_duplicates": 2,
   "host": {
     "docker_resources": "12 cpus, 16421363712 bytes",
-    "hardware": "Intel Core i7-1365U (13th gen, 10 cores / 12 threads), 31.3 GB RAM, Windows 11 Pro, Docker Desktop (WSL2)",
+    "hardware": "Intel Core i7-1365U (10 cores / 12 threads), 31.3 GB RAM, Windows 11 Pro, Docker Desktop (WSL2)",
     "host_cpus": "12",
     "os": "windows/amd64"
   }

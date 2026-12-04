@@ -17,5 +17,10 @@ notifications of that run only:
 Get-Content loadtest/report.sql | docker compose exec -T postgres psql -U notif -v run=r1
 ```
 
+Right after k6 finishes, record the worker's dispatch consumer lag until the backlog is
+gone (`sh loadtest/lag.sh > loadtest/results/r1.lag.txt`, from Git Bash or WSL on
+Windows). k6 allows up to 2,000 VUs by default (`-e MAX_VUS=...`), so at high rates
+the server, not k6, is the limit.
+
 Use a new `RUN_ID` for every run. Numbers depend on the machine and on the
 Docker Desktop resource limits, so each results file records both.

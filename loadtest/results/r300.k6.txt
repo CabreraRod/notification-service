@@ -1,5 +1,5 @@
- Container notificationservice-postgres-1 Running 
  Container notificationservice-api-1 Running 
+ Container notificationservice-postgres-1 Running 
  Container notificationservice-postgres-1 Waiting 
  Container notificationservice-postgres-1 Healthy 
  Container notificationservice-migrate-1 Starting 
@@ -8,34 +8,34 @@
  Container notificationservice-migrate-1 Exited 
  Container notificationservice-api-1 Waiting 
  Container notificationservice-api-1 Healthy 
- Container notificationservice-k6-run-5c12be86906e Creating 
- Container notificationservice-k6-run-5c12be86906e Created 
+ Container notificationservice-k6-run-6a4cd6364e03 Creating 
+ Container notificationservice-k6-run-6a4cd6364e03 Created 
 
 
   █ TOTAL RESULTS 
 
-    checks_total.......: 35961   299.596326/s
-    checks_succeeded...: 100.00% 35961 out of 35961
-    checks_failed......: 0.00%   0 out of 35961
+    checks_total.......: 34560   287.354145/s
+    checks_succeeded...: 100.00% 34560 out of 34560
+    checks_failed......: 0.00%   0 out of 34560
 
     ✓ status is 202
 
     HTTP
-    http_req_duration..............: avg=28.65ms p(50)=21.64ms p(95)=70.04ms p(99)=131.49ms max=351.46ms
-      { expected_response:true }...: avg=28.65ms p(50)=21.64ms p(95)=70.04ms p(99)=131.49ms max=351.46ms
-    http_req_failed................: 0.00%  0 out of 35961
-    http_reqs......................: 35961  299.596326/s
+    http_req_duration..............: avg=452.44ms p(50)=39.69ms p(95)=2.57s p(99)=3.56s max=4.21s
+      { expected_response:true }...: avg=452.44ms p(50)=39.69ms p(95)=2.57s p(99)=3.56s max=4.21s
+    http_req_failed................: 0.00%  0 out of 34560
+    http_reqs......................: 34560  287.354145/s
 
     EXECUTION
-    dropped_iterations.............: 40     0.333246/s
-    iteration_duration.............: avg=29.44ms p(50)=22.38ms p(95)=71.24ms p(99)=132.81ms max=351.58ms
-    iterations.....................: 35961  299.596326/s
-    vus............................: 6      min=2          max=41
-    vus_max........................: 71     min=50         max=71
+    dropped_iterations.............: 1441   11.981404/s
+    iteration_duration.............: avg=453.47ms p(50)=40.73ms p(95)=2.57s p(99)=3.56s max=4.23s
+    iterations.....................: 34560  287.354145/s
+    vus............................: 225    min=2          max=731
+    vus_max........................: 741    min=100        max=741
 
     NETWORK
-    data_received..................: 6.5 MB 54 kB/s
-    data_sent......................: 11 MB  95 kB/s
+    data_received..................: 6.2 MB 52 kB/s
+    data_sent......................: 11 MB  91 kB/s
 
 
 

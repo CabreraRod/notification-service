@@ -1,10 +1,10 @@
 == status counts
   status   | count 
 -----------+-------
- delivered | 58398
+ delivered | 47008
 
 == end-to-end delivery (accepted -> delivered)
  delivered | e2e_p50_ms | e2e_p99_ms | e2e_max_ms | delivered_per_sec 
 -----------+------------+------------+------------+-------------------
-     58398 |    47794.5 |    58670.0 |    59763.6 |             324.6
+     47008 |    41845.6 |    52045.2 |    54032.9 |             286.4
 

@@ -19,8 +19,10 @@ export const options = {
       rate: Number(__ENV.RATE || 200),
       timeUnit: '1s',
       duration: __ENV.DURATION || '2m',
-      preAllocatedVUs: 50,
-      maxVUs: 500,
+      // Enough VUs that k6 itself is not the limit: with ~1 s responses, a
+      // rate of R needs about R VUs (Little's law).
+      preAllocatedVUs: 100,
+      maxVUs: Number(__ENV.MAX_VUS || 2000),
     },
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
