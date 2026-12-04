@@ -1,0 +1,6 @@
+.git
+.superpowers
+bin
+docs
+*.md
+!go.mod
