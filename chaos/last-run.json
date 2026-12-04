@@ -1,0 +1,28 @@
+{
+  "accepted": 8959,
+  "delivered": 8780,
+  "dead": 179,
+  "lost": 0,
+  "unexpected": 0,
+  "started_at": "2026-12-04T19:03:46.7283494Z",
+  "load_duration": "3m0s",
+  "rate_per_second": 50,
+  "rejected_during_faults": 29,
+  "faults": [
+    "t+20s kill worker",
+    "t+50s kill relay",
+    "t+1m19s restart postgres",
+    "t+1m50s restart redpanda",
+    "t+2m20s kill worker"
+  ],
+  "seconds_to_drain_after_load": 48.3614493,
+  "receiver_acknowledged": 8780,
+  "receiver_unique": 8780,
+  "receiver_duplicates": 0,
+  "host": {
+    "docker_resources": "12 cpus, 16421363712 bytes",
+    "hardware": "Intel Core i7-1365U (13th gen, 10 cores / 12 threads), 31.3 GB RAM, Windows 11 Pro, Docker Desktop (WSL2)",
+    "host_cpus": "12",
+    "os": "windows/amd64"
+  }
+}

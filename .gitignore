@@ -9,3 +9,6 @@
 .superpowers/
 .idea/
 .vscode/
+
+# Raw chaos console output (the summary is chaos/last-run.json)
+chaos/run.log
