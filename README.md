@@ -23,6 +23,16 @@ The fake receiver fails on demand through the recipient URL: `?mode=500`, `?mode
 (±20% jitter); after the last tier, or on a permanent error, the notification is `dead` and
 its message goes to the `notifications.dlq` topic.
 
+| UI | URL |
+|---|---|
+| Grafana dashboard (anonymous read-only) | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+| Jaeger traces | http://localhost:16686 |
+| Mailpit inbox | http://localhost:8025 |
+
+Each notification is one trace in Jaeger: the API request, the relay's publish, every delivery
+attempt and the outbound HTTP call. Logs are JSON with `trace_id` and `notification_id`.
+
 ```sh
 # Submit a notification (202 the first time, 200 + Idempotent-Replayed: true on retry,
 # 422 if the same key is reused with a different body).

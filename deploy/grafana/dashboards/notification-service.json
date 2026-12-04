@@ -1,0 +1,95 @@
+{
+  "uid": "notification-service",
+  "title": "Notification service",
+  "description": "Intake, delivery outcomes, latency and backlog. Provisioned from deploy/grafana/dashboards.",
+  "editable": false,
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "tags": ["notification-service"],
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Accepted / s",
+      "description": "New notifications accepted by the API (idempotent replays excluded).",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (channel) (rate(notif_accepted_total[1m]))", "legendFormat": "{{channel}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Delivery attempts / s by result",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (result) (rate(notif_delivery_attempts_total[1m]))", "legendFormat": "{{result}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Delivered vs dead / s",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(notif_delivered_total[1m]))", "legendFormat": "delivered" },
+        { "refId": "B", "expr": "sum(rate(notif_dead_total[1m]))", "legendFormat": "dead" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "End-to-end delivery latency (accepted → delivered)",
+      "description": "Includes retry delays, so a notification that needed a retry shows up in the high quantiles.",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.5, sum by (le) (rate(notif_e2e_delivery_seconds_bucket[5m])))", "legendFormat": "p50" },
+        { "refId": "B", "expr": "histogram_quantile(0.99, sum by (le) (rate(notif_e2e_delivery_seconds_bucket[5m])))", "legendFormat": "p99" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "API latency by route",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.5, sum by (le, method, route) (rate(notif_http_request_duration_seconds_bucket[5m])))", "legendFormat": "p50 {{method}} {{route}}" },
+        { "refId": "B", "expr": "histogram_quantile(0.99, sum by (le, method, route) (rate(notif_http_request_duration_seconds_bucket[5m])))", "legendFormat": "p99 {{method}} {{route}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Outbox backlog",
+      "description": "Rows waiting for the relay. A growing oldest age means the relay is down or cannot reach Kafka.",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "oldest age" }, "properties": [ { "id": "unit", "value": "s" }, { "id": "custom.axisPlacement", "value": "right" } ] }
+        ]
+      },
+      "targets": [
+        { "refId": "A", "expr": "notif_outbox_unpublished", "legendFormat": "unpublished rows" },
+        { "refId": "B", "expr": "notif_outbox_oldest_unpublished_seconds", "legendFormat": "oldest age" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Consumer lag by group",
+      "description": "Records not yet committed. Retry tiers hold records until they are due, so their lag is expected while retries wait.",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (group) (notif_consumer_lag)", "legendFormat": "{{group}}" }
+      ]
+    }
+  ]
+}
