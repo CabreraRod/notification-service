@@ -24,11 +24,12 @@ type BeforeHandleFunc func(ctx context.Context, rec *kgo.Record, pause, resume f
 
 // ConsumerConfig configures a Consumer.
 type ConsumerConfig struct {
-	Brokers      []string
-	Group        string
-	Topics       []string
-	RetryBackoff time.Duration    // wait between attempts on a failing record (default 1s)
-	BeforeHandle BeforeHandleFunc // optional
+	Brokers       []string
+	Group         string
+	Topics        []string
+	RetryBackoff  time.Duration    // wait between attempts on a failing record (default 1s)
+	ShutdownGrace time.Duration    // how long in-flight records may finish on shutdown (default 10s)
+	BeforeHandle  BeforeHandleFunc // optional
 }
 
 // Consumer reads a consumer group with one goroutine per assigned partition.
@@ -45,8 +46,9 @@ type Consumer struct {
 	logger *slog.Logger
 
 	// ctx is the handlers' context. It is created here, not in Run, because
-	// partition workers can start (from group callbacks) before Run is called;
-	// Run cancels it when its own context ends.
+	// partition workers can start (from group callbacks) before Run is called.
+	// It is cancelled only at the end of shutdown, after in-flight records had
+	// ShutdownGrace to finish.
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -69,6 +71,9 @@ type partitionWorker struct {
 func NewConsumer(cfg ConsumerConfig, handle HandleFunc, logger *slog.Logger) (*Consumer, error) {
 	if cfg.RetryBackoff <= 0 {
 		cfg.RetryBackoff = time.Second
+	}
+	if cfg.ShutdownGrace <= 0 {
+		cfg.ShutdownGrace = 10 * time.Second
 	}
 	c := &Consumer{
 		cfg:        cfg,
@@ -97,7 +102,6 @@ func NewConsumer(cfg ConsumerConfig, handle HandleFunc, logger *slog.Logger) (*C
 // Run polls until ctx is cancelled, then stops the partition workers,
 // commits what they finished and leaves the group.
 func (c *Consumer) Run(ctx context.Context) error {
-	go func() { <-ctx.Done(); c.cancel() }()
 	defer c.shutdown(ctx)
 
 	for {
@@ -128,7 +132,21 @@ func (c *Consumer) Run(ctx context.Context) error {
 }
 
 func (c *Consumer) shutdown(runCtx context.Context) {
-	c.stopWorkers(c.allPartitions())
+	// Stop taking new records but let the ones in flight finish: they run on
+	// c.ctx, which is still live. Cutting a delivery off here would leave it
+	// uncommitted and send it again after the restart. Only a handler that
+	// outlasts the grace period is cancelled.
+	stopped := make(chan struct{})
+	go func() { c.stopWorkers(c.allPartitions()); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(c.cfg.ShutdownGrace):
+		c.logger.Warn("shutdown grace period expired; cancelling in-flight records")
+		c.cancel()
+		<-stopped
+	}
+	c.cancel()
+
 	// Commit what the workers finished before leaving the group. runCtx is
 	// already cancelled, so keep its values but not its cancellation.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(runCtx), 5*time.Second)
@@ -238,14 +256,17 @@ func (c *Consumer) work(tp topicPartition, w *partitionWorker) {
 // process handles rec until it succeeds and marks it for commit. It returns
 // false if the partition was revoked or the consumer is stopping.
 func (c *Consumer) process(quitCtx context.Context, rec *kgo.Record, pause, resume func()) bool {
+	if quitCtx.Err() != nil {
+		return false // revoked or stopping: leave the rest of the batch to the next owner
+	}
 	if c.cfg.BeforeHandle != nil {
 		if err := c.cfg.BeforeHandle(quitCtx, rec, pause, resume); err != nil {
 			return false
 		}
 	}
 	for {
-		// Deliberately not quitCtx: a revoked partition lets its in-flight record
-		// finish rather than cutting a delivery off half-way.
+		// Deliberately not quitCtx: on revoke or shutdown the in-flight record
+		// finishes rather than being cut off half-way (see shutdown).
 		err := c.handle(c.runContext(), rec) //nolint:contextcheck // see above
 		if err == nil {
 			c.cl.MarkCommitRecords(rec)

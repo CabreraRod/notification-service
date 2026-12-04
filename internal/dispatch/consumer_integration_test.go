@@ -138,3 +138,73 @@ func TestConsumer_CommitsSoRestartResumes(t *testing.T) {
 		t.Fatalf("after restart handled %d records, want only the 5 new ones", got)
 	}
 }
+
+// Regression: stopping the consumer (SIGTERM on deploy) cancelled the context
+// of the delivery in flight, so it was cut off, never committed, and sent
+// again after the restart.
+func TestConsumer_ShutdownLetsInFlightRecordFinish(t *testing.T) {
+	brokers := testenv.Redpanda(t)
+	produce(t, brokers, "t-shutdown", 1)
+
+	started := make(chan struct{})
+	var (
+		mu         sync.Mutex
+		finished   bool
+		ctxErrSeen error
+	)
+	slow := func(ctx context.Context, _ *kgo.Record) error {
+		close(started)
+		time.Sleep(time.Second) // a delivery in progress
+		mu.Lock()
+		finished, ctxErrSeen = true, ctx.Err()
+		mu.Unlock()
+		return nil
+	}
+	cons, err := dispatch.NewConsumer(dispatch.ConsumerConfig{
+		Brokers: brokers, Group: "shutdown-group", Topics: []string{"t-shutdown"},
+	}, slow, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cons.Run(ctx) }()
+
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("record never reached the handler")
+	}
+	cancel() // shutdown while the record is in flight
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !finished || ctxErrSeen != nil {
+		t.Fatalf("in-flight handler finished=%v, ctx.Err()=%v; want it to finish with a live context", finished, ctxErrSeen)
+	}
+
+	// The record was committed on shutdown, so a new consumer in the same
+	// group must not get it again.
+	again := &collector{byKey: map[string][]string{}, attempts: map[string]int{}}
+	stop := runConsumerGroup(t, brokers, "shutdown-group", "t-shutdown", again)
+	defer stop()
+	time.Sleep(3 * time.Second)
+	if n := again.total(); n != 0 {
+		t.Fatalf("record redelivered after a graceful shutdown (%d times)", n)
+	}
+}
+
+func runConsumerGroup(t *testing.T, brokers []string, group, topic string, c *collector) (stop func()) {
+	t.Helper()
+	cons, err := dispatch.NewConsumer(dispatch.ConsumerConfig{
+		Brokers: brokers, Group: group, Topics: []string{topic}, RetryBackoff: 50 * time.Millisecond,
+	}, c.handle, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cons.Run(ctx) }()
+	return func() { cancel(); <-done }
+}

@@ -100,6 +100,8 @@ services:
   worker:
     image: notification-service:dev
     command: ["/app/worker"]
+    # Lets in-flight deliveries finish on SIGTERM (consumer grace: 10s) before Docker SIGKILLs.
+    stop_grace_period: 15s
     environment:
       METRICS_ADDR: ":9102"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
