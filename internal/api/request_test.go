@@ -109,3 +109,14 @@ func mustHash(t *testing.T, r CreateRequest) string {
 	}
 	return h
 }
+
+// Regression: the payload was decoded into float64, so integers above 2^53
+// that differ only in their last digits hashed the same, and a different
+// request was replayed as the original instead of rejected with 422.
+func TestHash_LargeIntegersStayDistinct(t *testing.T) {
+	a := mustParse(t, `{"channel":"webhook","recipient":"https://x.test/h","payload":{"order":9007199254740993}}`)
+	b := mustParse(t, `{"channel":"webhook","recipient":"https://x.test/h","payload":{"order":9007199254740992}}`)
+	if mustHash(t, a) == mustHash(t, b) {
+		t.Fatal("payloads differing only in a large integer produced the same hash")
+	}
+}

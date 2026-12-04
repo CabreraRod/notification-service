@@ -109,10 +109,13 @@ func validateEmail(recipient string, payload map[string]any) error {
 
 // Hash returns the request fingerprint stored next to the idempotency key.
 // The payload is decoded and re-encoded so that object key order does not
-// matter: encoding/json writes map keys in sorted order.
+// matter: encoding/json writes map keys in sorted order. Numbers are kept as
+// json.Number (exact text), not float64, so large integers stay distinct.
 func (r CreateRequest) Hash() (string, error) {
 	var payload any
-	if err := json.Unmarshal(r.Payload, &payload); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(r.Payload))
+	dec.UseNumber()
+	if err := dec.Decode(&payload); err != nil {
 		return "", fmt.Errorf("hash payload: %w", err)
 	}
 	canonical, err := json.Marshal(struct {
