@@ -91,7 +91,10 @@ func (s *Sender) send(ctx context.Context, n store.Notification) error {
 	if err := w.Close(); err != nil { // the server accepts or rejects the message here
 		return fmt.Errorf("DATA end: %w", err)
 	}
-	return c.Quit()
+	// The message is accepted. A failing QUIT must not turn that into a retry
+	// (which would send the email again), so its error is ignored.
+	_ = c.Quit()
+	return nil
 }
 
 // BuildMessage renders the RFC 5322 message for n. The payload must have

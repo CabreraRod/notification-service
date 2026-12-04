@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -97,5 +98,68 @@ func TestSender_ConnectionRefused_Retryable(t *testing.T) {
 	res := NewSender(addr, "noreply@x.test", 0).Deliver(context.Background(), emailNotification(`{"subject":"s","body":"b"}`))
 	if res.Outcome != delivery.Retryable || res.Err == nil {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+// fakeSMTP accepts one message, then drops the connection when the client
+// says QUIT instead of answering 221, like a server that is shutting down.
+func fakeSMTP(t *testing.T) (addr string, accepted <-chan struct{}) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	done := make(chan struct{})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		tp := textproto.NewConn(conn)
+		_ = tp.PrintfLine("220 fake ESMTP")
+		inData := false
+		for {
+			line, err := tp.ReadLine()
+			if err != nil {
+				return
+			}
+			switch {
+			case inData:
+				if line == "." {
+					inData = false
+					_ = tp.PrintfLine("250 queued")
+					close(done)
+				}
+			case strings.HasPrefix(line, "EHLO"), strings.HasPrefix(line, "HELO"),
+				strings.HasPrefix(line, "MAIL"), strings.HasPrefix(line, "RCPT"):
+				_ = tp.PrintfLine("250 ok")
+			case line == "DATA":
+				inData = true
+				_ = tp.PrintfLine("354 go ahead")
+			case line == "QUIT":
+				return // drop the connection without a 221
+			}
+		}
+	}()
+	return ln.Addr().String(), done
+}
+
+// Regression: a QUIT failure after the server accepted the message was
+// reported as a retryable error, so an accepted email was sent again.
+func TestSender_AcceptedThenQuitFails_IsSuccess(t *testing.T) {
+	addr, accepted := fakeSMTP(t)
+
+	res := NewSender(addr, "noreply@x.test", 2*time.Second).Deliver(context.Background(),
+		emailNotification(`{"subject":"s","body":"b"}`))
+
+	select {
+	case <-accepted:
+	default:
+		t.Fatal("fake server never accepted the message")
+	}
+	if res.Outcome != delivery.Success || res.Err != nil {
+		t.Fatalf("result = %+v; the server accepted the message, so this is a success", res)
 	}
 }
