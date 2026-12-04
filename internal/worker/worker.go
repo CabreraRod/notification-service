@@ -34,6 +34,10 @@ type Config struct {
 	WebhookClient *http.Client // nil means webhook.NewHTTPClient(webhook.DefaultTimeout)
 	SMTPAddr      string       // "host:port"; empty disables the email channel
 	MailFrom      string
+
+	// PartitionConcurrency is how many records of one partition each consumer
+	// handles at once; 0 means dispatch.DefaultPartitionConcurrency.
+	PartitionConcurrency int
 }
 
 // GroupDispatch is the consumer group reading first attempts.
@@ -86,6 +90,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	consumers := make([]*dispatch.Consumer, 0, len(configs))
 	for _, c := range configs {
 		c.Brokers = cfg.Brokers
+		c.PartitionConcurrency = cfg.PartitionConcurrency
 		consumer, err := dispatch.NewConsumer(c, handler(proc, logger), logger)
 		if err != nil {
 			return err
