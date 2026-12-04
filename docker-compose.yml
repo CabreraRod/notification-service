@@ -50,5 +50,23 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Webhook target for demos, chaos and load runs. Failure modes per request
+  # via ?mode=…; random failure rates via the env vars below (0 = never).
+  fakereceiver:
+    image: notification-service:dev
+    command: ["/app/fakereceiver"]
+    environment:
+      WEBHOOK_SECRET: dev-webhook-secret
+      HTTP_ADDR: ":8090"
+      LATENCY: "0s"
+      FAIL_5XX_RATE: "0"
+      FAIL_4XX_RATE: "0"
+      TIMEOUT_RATE: "0"
+    ports:
+      - "8090:8090"
+    depends_on:
+      api:
+        condition: service_started # shares the image api builds
+
 volumes:
   pgdata:

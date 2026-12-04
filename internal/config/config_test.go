@@ -83,3 +83,17 @@ func TestString_Default(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestFloat_ParsesDefaultsAndRejects(t *testing.T) {
+	t.Setenv("RATE", "0.25")
+	if got, err := Float("RATE", 0); err != nil || got != 0.25 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if got, err := Float("CONFIG_TEST_UNSET_FLOAT", 0.5); err != nil || got != 0.5 {
+		t.Fatalf("default: got %v, %v", got, err)
+	}
+	t.Setenv("RATE", "lots")
+	if _, err := Float("RATE", 0); err == nil || !strings.Contains(err.Error(), "RATE") {
+		t.Fatalf("want error naming RATE, got %v", err)
+	}
+}

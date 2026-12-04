@@ -74,3 +74,16 @@ func Durations(key string, def []time.Duration) ([]time.Duration, error) {
 	}
 	return out, nil
 }
+
+// Float parses key as a float64, falling back to def when unset.
+func Float(key string, def float64) (float64, error) {
+	v, ok := os.LookupEnv(key)
+	if !ok || v == "" {
+		return def, nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return 0, fmt.Errorf("config: %s=%q is not a number", key, v)
+	}
+	return f, nil
+}
