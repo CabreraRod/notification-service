@@ -12,6 +12,21 @@ dashboard.
 The point of the project is how it behaves when things fail. That behaviour is
 backed by tests and by a measured chaos run and load test, both below.
 
+## See it run
+
+Recorded against the real `docker compose up` stack ([how](docs/demo/README.md)).
+Idempotent submit, a retry, a permanent failure, then the worker is killed while
+300 notifications are accepted, and all 300 are delivered after it restarts:
+
+![Terminal demo](docs/demo/out/demo.gif)
+
+The same system in Grafana, Jaeger (one trace: API → relay → failed attempt →
+retry → success) and the Mailpit inbox:
+
+![Dashboards demo](docs/demo/out/dashboards.gif)
+
+MP4 versions: [terminal](docs/demo/out/demo.mp4), [dashboards](docs/demo/out/dashboards.mp4).
+
 ## Architecture
 
 ```mermaid
