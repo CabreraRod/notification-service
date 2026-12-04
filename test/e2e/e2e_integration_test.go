@@ -120,3 +120,24 @@ func TestE2E_DuplicateDispatch_NoDoubleDelivery(t *testing.T) {
 		t.Fatalf("receiver got %d deliveries from 3 identical messages, want 1", st.Received)
 	}
 }
+
+func TestE2E_EmailHappyPath(t *testing.T) {
+	s := StartStack(t, StackConfig{WithMailpit: true})
+	resp, body := s.Post("email-1", map[string]any{
+		"channel":   "email",
+		"recipient": "user@example.test",
+		"payload":   map[string]any{"subject": "Welcome", "body": "Hello from the e2e test"},
+	})
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST status %d: %v", resp.StatusCode, body)
+	}
+	id := body["id"].(string)
+
+	n := s.WaitStatus(id, store.StatusDelivered, 30*time.Second)
+	if got := results(n); len(got) != 1 || got[0] != "success" {
+		t.Fatalf("attempts = %v", got)
+	}
+	if subjects := s.MailpitSubjects(); len(subjects) != 1 || subjects[0] != "Welcome" {
+		t.Fatalf("mailpit subjects = %v", subjects)
+	}
+}

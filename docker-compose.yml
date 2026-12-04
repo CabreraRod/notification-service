@@ -98,6 +98,8 @@ services:
       KAFKA_BROKERS: redpanda:9092
       WEBHOOK_SECRET: dev-webhook-secret
       RETRY_DELAYS: 10s,1m,10m
+      SMTP_ADDR: mailpit:1025
+      MAIL_FROM: noreply@notification-service.local
     depends_on:
       api:
         condition: service_started # shares the image api builds
@@ -105,7 +107,16 @@ services:
         condition: service_completed_successfully
       redpanda:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     restart: unless-stopped
+
+  # Fake inbox for the email channel: SMTP on 1025, web UI on localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "8025:8025"
+      - "1025:1025"
 
   # Webhook target for demos, chaos and load runs. Failure modes per request
   # via ?mode=…; random failure rates via the env vars below (0 = never).

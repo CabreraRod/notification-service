@@ -44,6 +44,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	smtpAddr := config.String("SMTP_ADDR", "")
+	if smtpAddr == "" {
+		logger.Warn("SMTP_ADDR is not set: the email channel is disabled")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -59,5 +63,7 @@ func run(logger *slog.Logger) error {
 		Brokers:       kafka.SplitBrokers(brokers),
 		WebhookSecret: []byte(secret),
 		RetryDelays:   retryDelays,
+		SMTPAddr:      smtpAddr,
+		MailFrom:      config.String("MAIL_FROM", "noreply@notification-service.local"),
 	}, logger)
 }

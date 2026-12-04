@@ -14,6 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"notification-service/internal/delivery"
+	"notification-service/internal/delivery/email"
 	"notification-service/internal/delivery/webhook"
 	"notification-service/internal/dispatch"
 	"notification-service/internal/kafka"
@@ -29,6 +30,8 @@ type Config struct {
 	WebhookSecret []byte
 	RetryDelays   []time.Duration
 	WebhookClient *http.Client // nil means webhook.NewHTTPClient(webhook.DefaultTimeout)
+	SMTPAddr      string       // "host:port"; empty disables the email channel
+	MailFrom      string
 }
 
 // GroupDispatch is the consumer group reading first attempts.
@@ -46,11 +49,16 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		return err
 	}
 
+	deliverers := map[store.Channel]delivery.Deliverer{
+		store.ChannelWebhook: webhook.NewSender(cfg.WebhookSecret, cfg.WebhookClient, nil),
+	}
+	if cfg.SMTPAddr != "" {
+		deliverers[store.ChannelEmail] = email.NewSender(cfg.SMTPAddr, cfg.MailFrom, 0)
+	}
+
 	proc := dispatch.NewProcessor(
 		store.New(cfg.Pool),
-		map[store.Channel]delivery.Deliverer{
-			store.ChannelWebhook: webhook.NewSender(cfg.WebhookSecret, cfg.WebhookClient, nil),
-		},
+		deliverers,
 		dispatch.NewKafkaRouter(kafka.NewPublisher(producer), retry.New(cfg.RetryDelays), nil),
 		logger,
 	)

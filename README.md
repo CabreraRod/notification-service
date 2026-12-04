@@ -14,8 +14,14 @@ Requires Docker with Compose v2.
 docker compose up --build
 ```
 
-This starts Postgres, applies the migrations and starts the API on `localhost:8080`.
-The development API key is `dev-api-key`.
+This starts Postgres, Redpanda, Mailpit, the API (`localhost:8080`), the outbox relay,
+the worker and a fake webhook receiver (`localhost:8090`). The development API key is
+`dev-api-key`; delivered emails show up in Mailpit at `http://localhost:8025`.
+
+The fake receiver fails on demand through the recipient URL: `?mode=500`, `?mode=400`,
+`?mode=timeout` or `?mode=fail_first&n=2`. Retries back off through tiers of 10s, 1m and 10m
+(±20% jitter); after the last tier, or on a permanent error, the notification is `dead` and
+its message goes to the `notifications.dlq` topic.
 
 ```sh
 # Submit a notification (202 the first time, 200 + Idempotent-Replayed: true on retry,

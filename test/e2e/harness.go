@@ -38,6 +38,7 @@ const (
 // StackConfig tweaks the stack for a test.
 type StackConfig struct {
 	RetryDelays []time.Duration // default 300ms,600ms,900ms
+	WithMailpit bool            // start Mailpit and enable the email channel
 }
 
 // Stack is a running pipeline.
@@ -47,6 +48,7 @@ type Stack struct {
 	ReceiverURL string
 	Pool        *pgxpool.Pool
 	Brokers     []string
+	MailpitURL  string
 	receiver    *fakereceiver.Server
 }
 
@@ -67,6 +69,10 @@ func StartStack(t *testing.T, cfg StackConfig) *Stack {
 	}
 	t.Cleanup(pool.Close)
 	brokers := testenv.Redpanda(t)
+	var smtpAddr, mailpitURL string
+	if cfg.WithMailpit {
+		smtpAddr, mailpitURL = testenv.Mailpit(t)
+	}
 
 	receiver := fakereceiver.New(fakereceiver.Config{Secret: []byte(webhookSecret)})
 	receiverSrv := httptest.NewServer(receiver)
@@ -92,13 +98,14 @@ func StartStack(t *testing.T, cfg StackConfig) *Stack {
 		defer func() { done <- struct{}{} }()
 		err := worker.Run(ctx, worker.Config{
 			Pool: pool, Brokers: brokers, WebhookSecret: []byte(webhookSecret), RetryDelays: cfg.RetryDelays,
+			SMTPAddr: smtpAddr, MailFrom: "noreply@e2e.test",
 		}, logger)
 		if err != nil && ctx.Err() == nil {
 			t.Errorf("worker: %v", err)
 		}
 	}()
 
-	return &Stack{t: t, APIURL: apiSrv.URL, ReceiverURL: receiverSrv.URL, Pool: pool, Brokers: brokers, receiver: receiver}
+	return &Stack{t: t, APIURL: apiSrv.URL, ReceiverURL: receiverSrv.URL, Pool: pool, Brokers: brokers, MailpitURL: mailpitURL, receiver: receiver}
 }
 
 // Post submits a notification and returns the response and decoded body.
@@ -211,4 +218,23 @@ func (s *Stack) DLQRecords(id string, wait time.Duration) int {
 			return count
 		}
 	}
+}
+
+// MailpitSubjects lists the subjects of every message Mailpit received.
+func (s *Stack) MailpitSubjects() []string {
+	s.t.Helper()
+	resp, err := http.Get(s.MailpitURL + "/api/v1/messages")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list struct{ Messages []struct{ Subject string } }
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		s.t.Fatal(err)
+	}
+	subjects := make([]string, len(list.Messages))
+	for i, m := range list.Messages {
+		subjects[i] = m.Subject
+	}
+	return subjects
 }
