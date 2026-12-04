@@ -1,5 +1,7 @@
 # notification-service
 
+[![CI](https://github.com/CabreraRod/notification-service/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CabreraRod/notification-service/actions/workflows/ci.yml)
+
 A notification delivery service in Go. An HTTP API accepts notifications, a
 **transactional outbox** in Postgres feeds **Kafka** (Redpanda), and workers
 deliver them to **HMAC-signed webhooks** and **email**. Failures go through
@@ -221,8 +223,8 @@ Testcontainers fail with "failed to create Docker provider"; `-p 2` avoided it h
 | Integration | `internal/store`, `internal/outbox`, `internal/dispatch`, `internal/kafka`, `internal/delivery/email` | real Postgres, Redpanda and Mailpit: idempotency races, SKIP LOCKED, crash scenarios, consumer commit and resume, consumer lag |
 | End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, email, one trace across services |
 
-CI is configured in `.github/workflows/ci.yml` (lint, unit and integration
-tests, image build).
+CI (`.github/workflows/ci.yml`) runs lint, unit and integration tests with `-race`,
+and builds the images on every push and pull request.
 
 ## Layout
 
