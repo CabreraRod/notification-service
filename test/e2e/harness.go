@@ -165,4 +165,3 @@ func (s *Stack) do(req *http.Request) (*http.Response, map[string]any) {
 	}
 	return resp, body
 }
-
