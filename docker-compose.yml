@@ -20,6 +20,28 @@ services:
       timeout: 3s
       retries: 30
 
+  # Single-node Kafka-compatible broker. Containers use redpanda:9092;
+  # the host uses localhost:19092.
+  redpanda:
+    image: redpandadata/redpanda:v25.3.4
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpandadata:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
   # One-shot: applies migrations/ and exits 0. Services that need the schema
   # depend on it with condition: service_completed_successfully.
   migrate:
@@ -70,3 +92,4 @@ services:
 
 volumes:
   pgdata:
+  redpandadata:
