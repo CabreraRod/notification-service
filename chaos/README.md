@@ -14,8 +14,9 @@ these faults (spread across the run):
 1. `docker compose kill worker` (SIGKILL), then start it
 2. `docker compose kill relay`, then start it
 3. `docker compose restart postgres`
-4. `docker compose restart redpanda`
-5. `docker compose kill worker` again
+4. `docker compose stop worker` (SIGTERM, like a deploy), then start it
+5. `docker compose restart redpanda`
+6. `docker compose kill worker` again
 
 Traffic mix (fakereceiver modes): 90% `ok`, 8% `fail_first&n=1` (needs one
 retry through the 10s tier), 2% `400` (must end `dead`).
@@ -30,7 +31,8 @@ Fields in the report:
 | Field | Meaning |
 |---|---|
 | `accepted` | requests that got `202` |
-| `rejected_during_faults` | requests that failed (expected while Postgres restarts); not counted as accepted |
+| `requests_scheduled`, `requests_sent` | rate × duration, and how many the load loop actually sent (it skips ticks while 64 requests are in flight) |
+| `rejected` | requests that did not get `202`: count, grouped by cause, and the time window (offsets from the start) they happened in; not counted as accepted |
 | `delivered`, `dead`, `lost` | final status of the accepted notifications |
 | `unexpected` | terminal, but not the status its mode implies |
 | `receiver_duplicates` | webhook requests the receiver acknowledged more than once for the same notification id |

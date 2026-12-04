@@ -23,7 +23,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -39,7 +38,9 @@ type Report struct {
 	StartedAt            time.Time         `json:"started_at"`
 	LoadDuration         string            `json:"load_duration"`
 	RatePerSecond        int               `json:"rate_per_second"`
-	Rejected             int64             `json:"rejected_during_faults"`
+	Scheduled            int               `json:"requests_scheduled"`
+	Sent                 int               `json:"requests_sent"`
+	Rejected             Rejections        `json:"rejected"`
 	Faults               []string          `json:"faults"`
 	DrainSeconds         float64           `json:"seconds_to_drain_after_load"`
 	ReceiverReceived     int               `json:"receiver_acknowledged"`
@@ -87,11 +88,13 @@ func run(o options) (*Report, error) {
 	runID := fmt.Sprintf("%d", time.Now().Unix())
 
 	var (
-		mu       sync.Mutex
-		sent     = map[string]Expect{}
-		rejected atomic.Int64
-		wg       sync.WaitGroup
+		mu         sync.Mutex
+		sent       = map[string]Expect{}
+		rejections Rejections
+		sentCount  int
+		wg         sync.WaitGroup
 	)
+	loadStart := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), o.duration)
 	defer cancel()
 
@@ -108,6 +111,7 @@ func run(o options) (*Report, error) {
 			goto drain
 		case <-ticker.C:
 		}
+		sentCount++
 		mode, expect := pickMode()
 		key := fmt.Sprintf("chaos-%s-%d", runID, n)
 		limit <- struct{}{}
@@ -117,7 +121,11 @@ func run(o options) (*Report, error) {
 			defer func() { <-limit }()
 			id, err := create(client, o, key, mode)
 			if err != nil {
-				rejected.Add(1) // expected while Postgres restarts: not part of the accepted set
+				// Not part of the accepted set. Recorded with time and cause so the
+				// report shows whether rejections line up with the faults.
+				mu.Lock()
+				rejections.Add(time.Now(), loadStart, err)
+				mu.Unlock()
 				return
 			}
 			mu.Lock()
@@ -129,9 +137,11 @@ func run(o options) (*Report, error) {
 drain:
 	wg.Wait()
 	report.Faults = <-faultsDone
-	report.Rejected = rejected.Load()
-	fmt.Fprintf(os.Stderr, "load done: %d accepted, %d rejected; waiting up to %v for all to finish\n",
-		len(sent), report.Rejected, o.settle)
+	report.Rejected = rejections
+	report.Sent = sentCount
+	report.Scheduled = int(o.duration.Seconds()) * o.rate
+	fmt.Fprintf(os.Stderr, "load done: %d sent of %d scheduled, %d accepted, %d rejected; waiting up to %v for all to finish\n",
+		sentCount, report.Scheduled, len(sent), rejections.Count, o.settle)
 
 	loadEnd := time.Now()
 	final := waitForTerminal(client, o, sent, o.settle)
