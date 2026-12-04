@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"notification-service/internal/kafka"
@@ -281,5 +282,31 @@ func TestRelay_PublishesToKafka(t *testing.T) {
 	}
 	if want := fmt.Sprintf("tp-%s", ids[0]); headers["traceparent"] != want || string(rec.Key) != ids[0].String() {
 		t.Fatalf("key=%s headers=%v", rec.Key, headers)
+	}
+}
+
+func TestOutboxCollector_ReportsLag(t *testing.T) {
+	pool := newPool(t)
+	enqueue(t, pool, 2)
+	_, err := pool.Exec(context.Background(), `UPDATE outbox SET created_at = now() - interval '30 seconds'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(outbox.NewLagCollector(pool))
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, f := range families {
+		got[f.GetName()] = f.GetMetric()[0].GetGauge().GetValue()
+	}
+	if got["notif_outbox_unpublished"] != 2 {
+		t.Fatalf("unpublished = %v, want 2 (all: %v)", got["notif_outbox_unpublished"], got)
+	}
+	if age := got["notif_outbox_oldest_unpublished_seconds"]; age < 29 || age > 120 {
+		t.Fatalf("oldest age = %v, want ~30s", age)
 	}
 }

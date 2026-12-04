@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"notification-service/internal/config"
 	"notification-service/internal/kafka"
@@ -62,6 +63,8 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go telemetry.ServeMetrics(ctx, config.String("METRICS_ADDR", ":9101"), logger)
+
 	shutdownTracing, err := telemetry.SetupTracing(ctx, "relay")
 	if err != nil {
 		return err
@@ -88,6 +91,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	prometheus.MustRegister(outbox.NewLagCollector(pool))
 	relay := outbox.NewRelay(pool, kafka.NewPublisher(producer), batchSize, logger)
 	go relay.RunCleanup(ctx, cleanupInterval, retention)
 

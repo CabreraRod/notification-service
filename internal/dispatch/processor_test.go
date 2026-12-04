@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"notification-service/internal/delivery"
 	"notification-service/internal/message"
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 // fakeStore records calls in order so tests can assert sequencing.
@@ -160,5 +162,37 @@ func TestHandle_NoHTTPResponse_RecordsNullStatus(t *testing.T) {
 	}
 	if h.store.completed[0].rec.HTTPStatus != nil {
 		t.Fatal("http_status must be NULL when there was no response")
+	}
+}
+
+func TestAttemptMetrics_ByResult(t *testing.T) {
+	success := telemetry.DeliveryAttemptsTotal.WithLabelValues("webhook", "success")
+	retryable := telemetry.DeliveryAttemptsTotal.WithLabelValues("webhook", "retryable_error")
+	delivered := telemetry.DeliveredTotal.WithLabelValues("webhook")
+	dead := telemetry.DeadTotal.WithLabelValues("webhook")
+	s0, r0, del0, dead0 := testutil.ToFloat64(success), testutil.ToFloat64(retryable), testutil.ToFloat64(delivered), testutil.ToFloat64(dead)
+
+	ok := newHarness(delivery.Result{Outcome: delivery.Success, HTTPStatus: 200})
+	_ = ok.proc.Handle(context.Background(), msg)
+	failed := newHarness(delivery.Result{Outcome: delivery.Retryable, Err: errors.New("HTTP 503")})
+	failed.router.next = store.StatusDead
+	_ = failed.proc.Handle(context.Background(), msg)
+
+	if testutil.ToFloat64(success)-s0 != 1 || testutil.ToFloat64(retryable)-r0 != 1 {
+		t.Fatal("attempt counters by result did not each grow by 1")
+	}
+	if testutil.ToFloat64(delivered)-del0 != 1 || testutil.ToFloat64(dead)-dead0 != 1 {
+		t.Fatal("delivered/dead counters did not each grow by 1")
+	}
+}
+
+func TestAttemptMetrics_SkippedMessageNotCounted(t *testing.T) {
+	c := telemetry.DeliveryAttemptsTotal.WithLabelValues("webhook", "success")
+	before := testutil.ToFloat64(c)
+	h := newHarness(delivery.Result{Outcome: delivery.Success})
+	h.store.claimOK = false
+	_ = h.proc.Handle(context.Background(), msg)
+	if testutil.ToFloat64(c) != before {
+		t.Fatal("a skipped duplicate was counted as an attempt")
 	}
 }

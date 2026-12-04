@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
@@ -107,6 +108,7 @@ func (p *Processor) Handle(ctx context.Context, msg message.Message) (err error)
 	if err := p.store.CompleteAttempt(ctx, attemptRecord(n, msg.Attempt, res), next); err != nil {
 		return err
 	}
+	recordMetrics(n, res, next)
 	log.InfoContext(ctx, "attempt finished", "channel", n.Channel, "result", res.Outcome.ResultString(),
 		"http_status", res.HTTPStatus, "duration_ms", res.Duration.Milliseconds(), "status", next)
 	return nil
@@ -128,4 +130,18 @@ func attemptRecord(n store.Notification, attempt int, res delivery.Result) store
 		rec.Error = &msg
 	}
 	return rec
+}
+
+// recordMetrics counts a completed attempt. It runs only after the attempt
+// was recorded, so skipped duplicates and failed completions are not counted.
+func recordMetrics(n store.Notification, res delivery.Result, next store.Status) {
+	channel := string(n.Channel)
+	telemetry.DeliveryAttemptsTotal.WithLabelValues(channel, res.Outcome.ResultString()).Inc()
+	switch next {
+	case store.StatusDelivered:
+		telemetry.DeliveredTotal.WithLabelValues(channel).Inc()
+		telemetry.E2EDeliverySeconds.WithLabelValues(channel).Observe(time.Since(n.CreatedAt).Seconds())
+	case store.StatusDead:
+		telemetry.DeadTotal.WithLabelValues(channel).Inc()
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"notification-service/internal/delivery"
@@ -75,6 +76,12 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			BeforeHandle: waitUntilDue,
 		})
 	}
+
+	groups := make([]string, 0, len(configs))
+	for _, c := range configs {
+		groups = append(groups, c.Group)
+	}
+	go kafka.RunLagPoller(ctx, kadm.NewClient(producer), groups, telemetry.ConsumerLag, 15*time.Second, logger)
 
 	consumers := make([]*dispatch.Consumer, 0, len(configs))
 	for _, c := range configs {

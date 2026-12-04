@@ -74,6 +74,7 @@ func (s *server) createNotification(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
+	telemetry.AcceptedTotal.WithLabelValues(string(n.Channel)).Inc()
 	s.logger.InfoContext(r.Context(), "notification accepted",
 		"notification_id", n.ID, "channel", n.Channel)
 	writeJSON(w, http.StatusAccepted, resp)

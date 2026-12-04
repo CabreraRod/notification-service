@@ -53,6 +53,8 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go telemetry.ServeMetrics(ctx, config.String("METRICS_ADDR", ":9102"), logger)
+
 	shutdownTracing, err := telemetry.SetupTracing(ctx, "worker")
 	if err != nil {
 		return err
