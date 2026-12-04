@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,15 +128,25 @@ func TestHandle_ClaimSkipped_DoesNotDeliver(t *testing.T) {
 	}
 }
 
-func TestHandle_UnknownChannel_Error(t *testing.T) {
+// A channel with no deliverer (e.g. email while SMTP_ADDR is unset) must not
+// block its partition: it is a permanent failure and goes to the DLQ.
+func TestHandle_NoDeliverer_DeadLetters(t *testing.T) {
 	h := newHarness(delivery.Result{Outcome: delivery.Success})
-	h.store.notif.Channel = "carrier-pigeon"
+	h.store.notif.Channel = store.ChannelEmail // only webhook is registered
+	h.router.next = store.StatusDead
 
-	if err := h.proc.Handle(context.Background(), msg); err == nil {
-		t.Fatal("want error for a channel with no deliverer")
+	if err := h.proc.Handle(context.Background(), msg); err != nil {
+		t.Fatalf("Handle returned %v; an error would retry the record forever", err)
 	}
 	if h.deliverer.count != 0 {
-		t.Fatal("delivered on unknown channel")
+		t.Fatal("delivered on a channel with no deliverer")
+	}
+	if got := h.calls; len(got) != 3 || got[1] != "route" || got[2] != "complete:dead" {
+		t.Fatalf("calls = %v, want [claim route complete:dead]", got)
+	}
+	rec := h.store.completed[0].rec
+	if rec.Result != "permanent_error" || rec.Error == nil || !strings.Contains(*rec.Error, "email") {
+		t.Fatalf("attempt record = %+v", rec)
 	}
 }
 

@@ -84,11 +84,15 @@ func (p *Processor) Handle(ctx context.Context, msg message.Message) (err error)
 		return nil
 	}
 
-	deliverer, found := p.deliverers[n.Channel]
-	if !found {
-		return fmt.Errorf("no deliverer for channel %q", n.Channel)
+	var res delivery.Result
+	if deliverer, found := p.deliverers[n.Channel]; found {
+		res = deliverer.Deliver(ctx, n)
+	} else {
+		// For example email while SMTP_ADDR is unset. Returning an error would
+		// retry this record forever and block its whole partition; dead-letter it.
+		res = delivery.Result{Outcome: delivery.Permanent,
+			Err: fmt.Errorf("no deliverer configured for channel %q", n.Channel)}
 	}
-	res := deliverer.Deliver(ctx, n)
 	span.SetAttributes(
 		attribute.String("notification.channel", string(n.Channel)),
 		attribute.String("delivery.result", res.Outcome.ResultString()),

@@ -47,7 +47,7 @@ func run(logger *slog.Logger) error {
 	}
 	smtpAddr := config.String("SMTP_ADDR", "")
 	if smtpAddr == "" {
-		logger.Warn("SMTP_ADDR is not set: the email channel is disabled")
+		logger.Warn("SMTP_ADDR is not set: the email channel is disabled and email notifications will be dead-lettered")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
