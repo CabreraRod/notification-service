@@ -12,7 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"notification-service/internal/dispatch"
+	"notification-service/internal/kafka"
+	"notification-service/internal/message"
 	"notification-service/internal/store"
 	"notification-service/internal/testenv"
 )
@@ -71,14 +72,14 @@ func TestCreate_InsertsNotificationAndOutboxRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if topic != dispatch.TopicDispatch || publishedAt != nil {
+	if topic != kafka.TopicDispatch || publishedAt != nil {
 		t.Fatalf("topic=%q published_at=%v", topic, publishedAt)
 	}
-	msg, err := dispatch.Decode(payload)
+	msg, err := message.Decode(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg != (dispatch.Message{NotificationID: n.ID, Attempt: 1}) {
+	if msg != (message.Message{NotificationID: n.ID, Attempt: 1}) {
 		t.Fatalf("outbox payload = %+v", msg)
 	}
 	if headers["traceparent"] != in.TraceHeaders["traceparent"] {

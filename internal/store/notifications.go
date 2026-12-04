@@ -9,7 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"notification-service/internal/dispatch"
+	"notification-service/internal/kafka"
+	"notification-service/internal/message"
 	"notification-service/internal/outbox"
 )
 
@@ -63,8 +64,8 @@ func (s *Store) Create(ctx context.Context, in NewNotification) (n Notification,
 		// We inserted it: queue the first delivery attempt in the same transaction.
 		entry := outbox.Entry{
 			NotificationID: n.ID,
-			Topic:          dispatch.TopicDispatch,
-			Payload:        dispatch.Message{NotificationID: n.ID, Attempt: 1}.Encode(),
+			Topic:          kafka.TopicDispatch,
+			Payload:        message.Message{NotificationID: n.ID, Attempt: 1}.Encode(),
 			Headers:        in.TraceHeaders,
 		}
 		if err := outbox.Enqueue(ctx, tx, entry); err != nil {

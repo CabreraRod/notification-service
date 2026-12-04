@@ -1,6 +1,6 @@
-// Package dispatch holds the worker side of delivery: the Kafka message
-// format, the idempotent processor and the consumers.
-package dispatch
+// Package message defines the Kafka record value shared by the relay,
+// the worker and the retry/DLQ topics.
+package message
 
 import (
 	"encoding/json"
@@ -8,9 +8,6 @@ import (
 
 	"github.com/google/uuid"
 )
-
-// TopicDispatch receives first-attempt messages from the outbox relay.
-const TopicDispatch = "notifications.dispatch"
 
 // Message is the Kafka record value on the dispatch, retry and DLQ topics.
 // Attempt is the attempt number this message asks the worker to make; the

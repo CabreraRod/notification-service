@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"notification-service/internal/dispatch"
 	"notification-service/internal/kafka"
+	"notification-service/internal/message"
 	"notification-service/internal/outbox"
 	"notification-service/internal/testenv"
 )
@@ -82,8 +82,8 @@ func enqueue(t *testing.T, pool *pgxpool.Pool, n int) []uuid.UUID {
 		}
 		err = outbox.Enqueue(ctx, tx, outbox.Entry{
 			NotificationID: id,
-			Topic:          dispatch.TopicDispatch,
-			Payload:        dispatch.Message{NotificationID: id, Attempt: 1}.Encode(),
+			Topic:          kafka.TopicDispatch,
+			Payload:        message.Message{NotificationID: id, Attempt: 1}.Encode(),
 			Headers:        map[string]string{"traceparent": "tp-" + id.String()},
 		})
 		if err != nil {
@@ -116,13 +116,13 @@ func TestPublishBatch_PublishesAndMarks(t *testing.T) {
 		t.Fatalf("PublishBatch = %d, %v; want 3, nil", n, err)
 	}
 	for i, r := range pub.records {
-		if string(r.Key) != ids[i].String() || r.Topic != dispatch.TopicDispatch {
+		if string(r.Key) != ids[i].String() || r.Topic != kafka.TopicDispatch {
 			t.Fatalf("record %d = key %s topic %s; want key %s in insertion order", i, r.Key, r.Topic, ids[i])
 		}
 		if r.Headers["traceparent"] != "tp-"+ids[i].String() {
 			t.Fatalf("record %d headers = %v", i, r.Headers)
 		}
-		msg, err := dispatch.Decode(r.Value)
+		msg, err := message.Decode(r.Value)
 		if err != nil || msg.NotificationID != ids[i] || msg.Attempt != 1 {
 			t.Fatalf("record %d value = %s (%v)", i, r.Value, err)
 		}
@@ -271,8 +271,8 @@ func TestRelay_PublishesToKafka(t *testing.T) {
 		t.Fatalf("got %d records, want 1", len(recs))
 	}
 	rec := recs[0]
-	msg, err := dispatch.Decode(rec.Value)
-	if err != nil || msg != (dispatch.Message{NotificationID: ids[0], Attempt: 1}) {
+	msg, err := message.Decode(rec.Value)
+	if err != nil || msg != (message.Message{NotificationID: ids[0], Attempt: 1}) {
 		t.Fatalf("value = %s (%v)", rec.Value, err)
 	}
 	headers := map[string]string{}
