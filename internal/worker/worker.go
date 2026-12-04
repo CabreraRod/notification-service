@@ -5,7 +5,6 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"notification-service/internal/dispatch"
 	"notification-service/internal/kafka"
 	"notification-service/internal/message"
+	"notification-service/internal/retry"
 	"notification-service/internal/store"
 )
 
@@ -35,13 +35,13 @@ const GroupDispatch = "notification-worker-dispatch"
 
 // Run consumes until ctx is cancelled.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
-	admin, err := kafka.NewClient(cfg.Brokers)
+	// One producer client: creates topics and publishes retry/DLQ messages.
+	producer, err := kafka.NewClient(cfg.Brokers)
 	if err != nil {
 		return err
 	}
-	err = kafka.EnsureTopics(ctx, admin, kafka.DefaultTopics(len(cfg.RetryDelays)))
-	admin.Close()
-	if err != nil {
+	defer producer.Close()
+	if err := kafka.EnsureTopics(ctx, producer, kafka.DefaultTopics(len(cfg.RetryDelays))); err != nil {
 		return err
 	}
 
@@ -50,7 +50,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		map[store.Channel]delivery.Deliverer{
 			store.ChannelWebhook: webhook.NewSender(cfg.WebhookSecret, cfg.WebhookClient, nil),
 		},
-		retriesNotImplemented{},
+		dispatch.NewKafkaRouter(kafka.NewPublisher(producer), retry.New(cfg.RetryDelays), nil),
 		logger,
 	)
 
@@ -79,12 +79,4 @@ func handler(proc *dispatch.Processor, logger *slog.Logger) dispatch.HandleFunc 
 		}
 		return proc.Handle(ctx, msg)
 	}
-}
-
-// retriesNotImplemented keeps failed attempts uncommitted until the retry
-// tiers exist (M3), so failures stay visible instead of being dropped.
-type retriesNotImplemented struct{}
-
-func (retriesNotImplemented) Route(context.Context, store.Notification, int, delivery.Result) (store.Status, error) {
-	return "", errors.New("retry routing not implemented yet")
 }
