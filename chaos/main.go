@@ -185,7 +185,7 @@ func create(client *http.Client, o options, key, mode string) (string, error) {
 	}
 	var out struct{ ID string }
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.ID == "" {
-		return "", fmt.Errorf("bad response: %v", err)
+		return "", fmt.Errorf("bad response: %w", err)
 	}
 	return out.ID, nil
 }

@@ -70,7 +70,7 @@ func (s *Sender) send(ctx context.Context, n store.Notification) error {
 	host, _, _ := net.SplitHostPort(s.addr)
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return err
 	}
 	defer c.Close()
@@ -102,7 +102,7 @@ func BuildMessage(from string, n store.Notification) ([]byte, error) {
 		Body    string `json:"body"`
 	}
 	if err := json.Unmarshal(n.Payload, &p); err != nil {
-		return nil, fmt.Errorf("%w: payload: %v", ErrInvalidMessage, err)
+		return nil, fmt.Errorf("%w: payload: %w", ErrInvalidMessage, err)
 	}
 	// A CR or LF in a header value would let the payload inject headers
 	// (for example a Bcc). Reject instead of trying to clean it.

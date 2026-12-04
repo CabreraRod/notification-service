@@ -1,0 +1,27 @@
+version: "2"
+
+run:
+  build-tags:
+    - integration # lint the integration and e2e tests too
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - gosec
+    - noctx
+    - sqlclosecheck
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Tests and the dev-only tools may build requests without a context and
+      # use fixed development secrets.
+      - path: (_test\.go|test/e2e/|internal/testenv/|chaos/)
+        linters: [gosec, noctx, bodyclose]
+
+formatters:
+  enable:
+    - gofmt

@@ -98,7 +98,7 @@ func NewConsumer(cfg ConsumerConfig, handle HandleFunc, logger *slog.Logger) (*C
 // commits what they finished and leaves the group.
 func (c *Consumer) Run(ctx context.Context) error {
 	go func() { <-ctx.Done(); c.cancel() }()
-	defer c.shutdown()
+	defer c.shutdown(ctx)
 
 	for {
 		fetches := c.cl.PollFetches(ctx)
@@ -127,10 +127,11 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 }
 
-func (c *Consumer) shutdown() {
+func (c *Consumer) shutdown(runCtx context.Context) {
 	c.stopWorkers(c.allPartitions())
-	// Commit what the workers finished before leaving the group.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Commit what the workers finished before leaving the group. runCtx is
+	// already cancelled, so keep its values but not its cancellation.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(runCtx), 5*time.Second)
 	defer cancel()
 	if err := c.cl.CommitMarkedOffsets(ctx); err != nil {
 		c.logger.Warn("commit on shutdown failed", "error", err)
@@ -149,7 +150,7 @@ func (c *Consumer) assigned(_ context.Context, _ *kgo.Client, assigned map[strin
 				done: make(chan struct{}),
 			}
 			c.partitions[topicPartition{topic, p}] = w
-			go c.work(topicPartition{topic, p}, w)
+			go c.work(topicPartition{topic, p}, w) //nolint:contextcheck // workers live on the consumer's run context, not the rebalance callback's
 		}
 	}
 	c.logger.Info("partitions assigned", "assigned", assigned)
@@ -243,7 +244,9 @@ func (c *Consumer) process(quitCtx context.Context, rec *kgo.Record, pause, resu
 		}
 	}
 	for {
-		err := c.handle(c.runContext(), rec)
+		// Deliberately not quitCtx: a revoked partition lets its in-flight record
+		// finish rather than cutting a delivery off half-way.
+		err := c.handle(c.runContext(), rec) //nolint:contextcheck // see above
 		if err == nil {
 			c.cl.MarkCommitRecords(rec)
 			return true
