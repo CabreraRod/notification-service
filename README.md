@@ -212,6 +212,9 @@ go test -tags=integration ./...    # + integration and end-to-end (Docker; Testc
 go run ./chaos                     # chaos run against `docker compose up` (see chaos/README.md)
 ```
 
+On Docker Desktop for Windows, parallel packages starting containers at once can make
+Testcontainers fail with "failed to create Docker provider"; `-p 2` avoided it here.
+
 | Kind | Where | What it covers |
 |---|---|---|
 | Unit | `internal/...` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics |
