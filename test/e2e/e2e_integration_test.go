@@ -36,3 +36,87 @@ func TestE2E_WebhookHappyPath(t *testing.T) {
 		t.Fatalf("receiver stats = %+v", st)
 	}
 }
+
+func webhookBody(s *Stack, query string) map[string]any {
+	return map[string]any{
+		"channel":   "webhook",
+		"recipient": s.ReceiverURL + "/hook?" + query,
+		"payload":   map[string]any{"hello": "world"},
+	}
+}
+
+func post(t *testing.T, s *Stack, key, query string) string {
+	t.Helper()
+	resp, body := s.Post(key, webhookBody(s, query))
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST status %d: %v", resp.StatusCode, body)
+	}
+	return body["id"].(string)
+}
+
+func results(n map[string]any) []string {
+	var out []string
+	for _, a := range n["attempts"].([]any) {
+		out = append(out, a.(map[string]any)["result"].(string))
+	}
+	return out
+}
+
+func TestE2E_RetryThenSuccess(t *testing.T) {
+	s := StartStack(t, StackConfig{}) // retry delays 300ms, 600ms, 900ms
+	id := post(t, s, "retry-ok", "mode=fail_first&n=2")
+
+	n := s.WaitStatus(id, store.StatusDelivered, 30*time.Second)
+	got := results(n)
+	if len(got) != 3 || got[0] != "retryable_error" || got[1] != "retryable_error" || got[2] != "success" {
+		t.Fatalf("attempt results = %v", got)
+	}
+	attempts := n["attempts"].([]any)
+	first, _ := time.Parse(time.RFC3339Nano, attempts[0].(map[string]any)["created_at"].(string))
+	second, _ := time.Parse(time.RFC3339Nano, attempts[1].(map[string]any)["created_at"].(string))
+	if gap := second.Sub(first); gap < 240*time.Millisecond {
+		t.Fatalf("attempt 2 came %v after attempt 1; want >= 240ms (300ms - 20%% jitter)", gap)
+	}
+	if st := s.ReceiverStats(); st.Received != 1 {
+		t.Fatalf("receiver acknowledged %d deliveries, want 1", st.Received)
+	}
+}
+
+func TestE2E_AlwaysFailing_EndsInDLQ(t *testing.T) {
+	s := StartStack(t, StackConfig{})
+	id := post(t, s, "always-500", "mode=500")
+
+	n := s.WaitStatus(id, store.StatusDead, 30*time.Second)
+	if got := results(n); len(got) != 4 {
+		t.Fatalf("attempts = %v, want 4 (1 + 3 retry tiers)", got)
+	}
+	if dlq := s.DLQRecords(id, 10*time.Second); dlq != 1 {
+		t.Fatalf("DLQ has %d records for %s, want 1", dlq, id)
+	}
+}
+
+func TestE2E_Permanent400_DeadAfterOne(t *testing.T) {
+	s := StartStack(t, StackConfig{})
+	id := post(t, s, "always-400", "mode=400")
+
+	n := s.WaitStatus(id, store.StatusDead, 30*time.Second)
+	if got := results(n); len(got) != 1 || got[0] != "permanent_error" {
+		t.Fatalf("attempts = %v, want one permanent_error", got)
+	}
+	if dlq := s.DLQRecords(id, 10*time.Second); dlq != 1 {
+		t.Fatalf("DLQ has %d records, want 1", dlq)
+	}
+}
+
+func TestE2E_DuplicateDispatch_NoDoubleDelivery(t *testing.T) {
+	s := StartStack(t, StackConfig{})
+	id := post(t, s, "dup", "mode=ok") // the relay publishes one dispatch message
+	s.ProduceDispatch(id, 1)           // plus two duplicates, as a relay
+	s.ProduceDispatch(id, 1)           // crash-and-republish would
+
+	s.WaitStatus(id, store.StatusDelivered, 30*time.Second)
+	time.Sleep(2 * time.Second) // let the duplicates be consumed
+	if st := s.ReceiverStats(); st.Received != 1 {
+		t.Fatalf("receiver got %d deliveries from 3 identical messages, want 1", st.Received)
+	}
+}

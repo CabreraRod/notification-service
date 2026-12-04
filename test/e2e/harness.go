@@ -16,11 +16,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"notification-service/internal/api"
 	"notification-service/internal/fakereceiver"
 	"notification-service/internal/kafka"
+	"notification-service/internal/message"
 	"notification-service/internal/outbox"
 	"notification-service/internal/store"
 	"notification-service/internal/testenv"
@@ -164,4 +167,48 @@ func (s *Stack) do(req *http.Request) (*http.Response, map[string]any) {
 		s.t.Fatalf("%s %s: non-JSON response %d: %s", req.Method, req.URL, resp.StatusCode, raw)
 	}
 	return resp, body
+}
+
+// ProduceDispatch writes a dispatch message straight to Kafka, the way a
+// relay republishing after a crash would.
+func (s *Stack) ProduceDispatch(id string, attempt int) {
+	s.t.Helper()
+	cl, err := kafka.NewClient(s.Brokers)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer cl.Close()
+	rec := &kgo.Record{
+		Topic: kafka.TopicDispatch,
+		Key:   []byte(id),
+		Value: message.Message{NotificationID: uuid.MustParse(id), Attempt: attempt}.Encode(),
+	}
+	if err := cl.ProduceSync(context.Background(), rec).FirstErr(); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// DLQRecords counts DLQ records for notification id, reading for up to wait.
+func (s *Stack) DLQRecords(id string, wait time.Duration) int {
+	s.t.Helper()
+	cl, err := kafka.NewClient(s.Brokers,
+		kgo.ConsumeTopics(kafka.TopicDLQ), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	count := 0
+	for {
+		fetches := cl.PollFetches(ctx)
+		fetches.EachRecord(func(r *kgo.Record) {
+			if string(r.Key) == id {
+				count++
+			}
+		})
+		if ctx.Err() != nil || count > 0 {
+			return count
+		}
+	}
 }

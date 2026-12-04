@@ -5,6 +5,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -54,16 +55,49 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		logger,
 	)
 
-	consumer, err := dispatch.NewConsumer(dispatch.ConsumerConfig{
-		Brokers: cfg.Brokers,
-		Group:   GroupDispatch,
-		Topics:  []string{kafka.TopicDispatch},
-	}, handler(proc, logger), logger)
-	if err != nil {
-		return err
+	// One consumer group per topic. A retry tier waits on not-before for its
+	// whole delay (up to minutes); separate groups mean that wait never holds
+	// up first attempts or a faster tier.
+	configs := []dispatch.ConsumerConfig{{Group: GroupDispatch, Topics: []string{kafka.TopicDispatch}}}
+	for tier := 1; tier <= len(cfg.RetryDelays); tier++ {
+		configs = append(configs, dispatch.ConsumerConfig{
+			Group:        fmt.Sprintf("notification-worker-retry-%d", tier),
+			Topics:       []string{kafka.RetryTopic(tier)},
+			BeforeHandle: waitUntilDue,
+		})
 	}
-	logger.InfoContext(ctx, "worker consuming", "topics", []string{kafka.TopicDispatch})
-	return consumer.Run(ctx)
+
+	consumers := make([]*dispatch.Consumer, 0, len(configs))
+	for _, c := range configs {
+		c.Brokers = cfg.Brokers
+		consumer, err := dispatch.NewConsumer(c, handler(proc, logger), logger)
+		if err != nil {
+			return err
+		}
+		consumers = append(consumers, consumer)
+	}
+
+	// Run all consumers; if one fails, stop the others and report it.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make(chan error, len(consumers))
+	for _, consumer := range consumers {
+		go func() { errs <- consumer.Run(ctx) }()
+	}
+	logger.InfoContext(ctx, "worker consuming", "consumer_groups", len(consumers))
+
+	var firstErr error
+	for range consumers {
+		if err := <-errs; err != nil && firstErr == nil {
+			firstErr = err
+			cancel()
+		}
+	}
+	return firstErr
+}
+
+func waitUntilDue(ctx context.Context, rec *kgo.Record, pause, resume func()) error {
+	return dispatch.WaitUntilDue(ctx, rec, time.Now, pause, resume, dispatch.SleepContext)
 }
 
 // handler decodes a record and hands it to the processor.
