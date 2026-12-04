@@ -46,7 +46,7 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
 
 | Guarantee | How | Evidence |
 |---|---|---|
-| An accepted notification is never lost | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,959 accepted under 5 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
+| An accepted notification is never lost | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,894 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
 | Retrying a POST is safe | `Idempotency-Key` is unique. The same body returns the original (`200`, `Idempotent-Replayed: true`); a different body returns `422`. Concurrent duplicates resolve to one row. | `TestCreate_ConcurrentSameKey` (20 concurrent requests → 1 row), `TestCreate_SameKeyDifferentHash_Conflict` |
 | Duplicate Kafka messages don't cause duplicate attempts | Each message names its attempt number. A conditional `UPDATE` claims it only if that attempt is the next one. | `TestE2E_DuplicateDispatch_NoDoubleDelivery`, `TestDuplicateDispatchWhileRetrying_NoSecondChain` |
 | Receivers can dedupe and authenticate | `X-Notification-Id` is the same on every retry. `X-Signature` is an HMAC-SHA256 over `timestamp.body`, and `X-Timestamp` lets receivers reject old requests. Emails carry a stable `Message-ID`. | `TestSign_KnownVector` (vector computed with `openssl`), `TestVerify_*`, `TestSender_SendsSignedRequest` |
@@ -57,10 +57,18 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
 - **Exactly-once delivery to receivers.** If a receiver processes a request but
   the response is lost (timeout, crash, network split), the sender cannot know
   whether it arrived. Sending again risks a duplicate; giving up risks a loss.
-  This service sends again. Receivers must dedupe on `X-Notification-Id`. The
-  chaos run saw 0 duplicates, but that is one run, not a guarantee.
+  This service sends again. Receivers must dedupe on `X-Notification-Id`. In the
+  chaos run, where workers were killed and restarted, the receiver got 2
+  duplicate deliveries out of 8,735.
 - **Ordering.** Notifications are not ordered relative to each other. A retried
   notification can arrive after a newer one.
+- **Isolation between receivers.** Each Kafka partition delivers one record at a
+  time, and notifications are spread across partitions by id, not by receiver. A
+  receiver that hangs holds a partition for the full 5 s timeout on every attempt,
+  and notifications for healthy receivers on that partition wait behind it. With
+  12 dispatch partitions, hanging traffic above roughly 12 / 5 s ≈ 2.4
+  notifications/s slows delivery for everyone. That figure is arithmetic from the
+  configuration, not a measurement.
 - **Inbox delivery for email.** "Delivered" means the SMTP server accepted the
   message. Bounces are not tracked.
 - **Safe webhook targets.** Recipients can be any `http(s)` URL, including
@@ -150,34 +158,46 @@ Windows 11), with Docker Desktop on WSL2 limited to 12 CPUs and 16.4 GB. Every
 service ran on that one machine, as one instance each.
 
 **Chaos run** ([report](chaos/last-run.json), [how](chaos/README.md)). It sent 3
-minutes of load at 50 notifications/s while it:
+minutes of load at 50 notifications/s (9,000 scheduled, 8,942 sent) while it:
 - killed the worker (SIGKILL) twice,
+- stopped the worker gracefully (SIGTERM, like a deploy) once,
 - killed the relay,
 - restarted Postgres,
 - restarted Redpanda.
 
-| Accepted | Lost | Delivered | Dead (all expected) | Receiver duplicates | Rejected during faults |
+| Accepted | Lost | Delivered | Dead (all expected) | Receiver duplicates | Rejected |
 |---|---|---|---|---|---|
-| 8,959 | **0** | 8,780 | 179 | 0 | 29 |
+| 8,894 | **0** | 8,735 | 159 | 2 | 48 |
 
-Every accepted notification was terminal 48 s after the load stopped. The 29
-rejected requests got errors while Postgres restarted, so they were never
-accepted.
+- **Every accepted notification was terminal** 50 s after the load stopped.
+- **All 48 rejected requests got an HTTP 500**, between t+1m10s and t+1m11s,
+  just after the Postgres restart at t+1m08s. They were never accepted.
+- **The 2 duplicates are the at-least-once trade-off** at work. The run doesn't
+  record which fault caused them.
 
-**Load test** (k6, 2 minutes per rate; [results and raw outputs](loadtest/results/2026-12-04.md)):
+**Load test** (k6, 2 minutes per rate). [Results, method and raw outputs](loadtest/results/2026-12-04.md).
+The laptop was shared with other desktop applications while it ran, so latencies
+varied a lot between two series run the same day. The table gives the range
+across both series:
 
-| Target rate | API p50 / p99 | End-to-end p50 / p99 (accepted → delivered) | Delivery rate |
+| Target rate | API p50 | End-to-end p50 (accepted → delivered) | Delivery rate |
 |---|---|---|---|
-| 200/s | 17 ms / 96 ms | 72 ms / 1.0 s | 199/s |
-| 300/s | 22 ms / 131 ms | 2.6 s / 5.5 s | 296/s |
-| 400/s | 33 ms / 278 ms | 21.6 s / 34.8 s (backlog) | 322/s |
+| 200/s | 17–26 ms | 72–379 ms | 190–199/s |
+| 300/s | 22–40 ms | 2.6–8.7 s | 262–296/s |
+| 400/s | 33–37 ms | 18–22 s (backlog) | 322–331/s |
 
-- **200 req/s is sustained with no backlog.**
-- **Above about 300 req/s, delivery is the bottleneck.** With one worker it
-  delivers about 300–325/s, so end-to-end latency becomes queueing time. At a
-  target of 800/s the API itself saturated: it accepted 483/s, with p99 1.6 s.
-- **No failed requests and no lost notifications** in any run.
-- Not measured: more workers or partitions, or a receiver with real latency.
+What held in every run:
+- **No failed request and no lost notification.**
+- **One worker delivers about 260–330 notifications/s.** Above that, the backlog
+  grows during the load and end-to-end latency becomes queueing time. In the
+  series where consumer lag was recorded, the backlog drained within 45 s of the
+  load stopping.
+- **The API saturates below 800 req/s.** At a target of 800/s, raising k6's
+  concurrency from 500 to 2,000 VUs lowered accepted throughput from 483/s to
+  381/s, so the server was the limit, not the load generator.
+
+Not measured: more workers or partitions, a receiver with real latency, or a
+dedicated machine.
 
 ## Trade-offs
 
@@ -193,6 +213,11 @@ accepted.
   scheduler.
 - **At-least-once, not exactly-once.** Receivers pay for it by deduplicating.
   This is the honest contract for HTTP delivery.
+- **One record at a time per partition.** This keeps the consumer simple and
+  offsets trivially correct, but a slow receiver delays unrelated notifications
+  on the same partition (see "Isolation between receivers" above). The fix is
+  bounded concurrency inside a partition, committing a contiguous-offset
+  watermark, plus a per-host circuit breaker.
 
 ## v2 roadmap
 
@@ -202,6 +227,7 @@ Not built, and the v1 design leaves room for each:
 - templates and user preferences
 - more channels (push, SMS)
 - a CDC-based outbox
+- concurrent delivery within a partition, and a per-receiver circuit breaker
 - an admin endpoint to inspect and replay the DLQ
 - SSRF protection for webhook targets
 - per-tenant webhook secrets
