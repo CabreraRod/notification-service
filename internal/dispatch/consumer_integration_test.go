@@ -1,0 +1,140 @@
+//go:build integration
+
+package dispatch_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"notification-service/internal/dispatch"
+	"notification-service/internal/kafka"
+	"notification-service/internal/testenv"
+)
+
+var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func produce(t *testing.T, brokers []string, topic string, n int) {
+	t.Helper()
+	cl, err := kafka.NewClient(brokers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if err := kafka.EnsureTopics(context.Background(), cl, []kafka.TopicSpec{{Name: topic, Partitions: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		rec := &kgo.Record{Topic: topic, Key: []byte("k" + strconv.Itoa(i%3)), Value: []byte(strconv.Itoa(i))}
+		if err := cl.ProduceSync(context.Background(), rec).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// collector records handled values per key and fails each record's first
+// attempt when failFirst is set.
+type collector struct {
+	mu        sync.Mutex
+	byKey     map[string][]string
+	attempts  map[string]int
+	failFirst bool
+}
+
+func (c *collector) handle(_ context.Context, rec *kgo.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v := string(rec.Value)
+	c.attempts[v]++
+	if c.failFirst && c.attempts[v] == 1 {
+		return errors.New("transient failure")
+	}
+	c.byKey[string(rec.Key)] = append(c.byKey[string(rec.Key)], v)
+	return nil
+}
+
+func (c *collector) total() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, vs := range c.byKey {
+		n += len(vs)
+	}
+	return n
+}
+
+func runConsumer(t *testing.T, brokers []string, topic string, c *collector) (stop func()) {
+	t.Helper()
+	cons, err := dispatch.NewConsumer(dispatch.ConsumerConfig{
+		Brokers: brokers, Group: "test-group", Topics: []string{topic},
+		RetryBackoff: 50 * time.Millisecond,
+	}, c.handle, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cons.Run(ctx) }()
+	return func() { cancel(); <-done }
+}
+
+func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met before deadline")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestConsumer_RetriesFailedRecordInOrder(t *testing.T) {
+	brokers := testenv.Redpanda(t)
+	produce(t, brokers, "t-order", 30)
+	c := &collector{byKey: map[string][]string{}, attempts: map[string]int{}, failFirst: true}
+
+	stop := runConsumer(t, brokers, "t-order", c)
+	defer stop()
+	waitFor(t, 30*time.Second, func() bool { return c.total() == 30 })
+
+	// Every record was retried rather than skipped, and per key (= per
+	// partition) the original order holds.
+	for key, vals := range c.byKey {
+		for i := 1; i < len(vals); i++ {
+			prev, _ := strconv.Atoi(vals[i-1])
+			cur, _ := strconv.Atoi(vals[i])
+			if cur < prev {
+				t.Fatalf("key %s out of order: %v", key, vals)
+			}
+		}
+	}
+}
+
+func TestConsumer_CommitsSoRestartResumes(t *testing.T) {
+	brokers := testenv.Redpanda(t)
+	produce(t, brokers, "t-commit", 10)
+
+	first := &collector{byKey: map[string][]string{}, attempts: map[string]int{}}
+	stop := runConsumer(t, brokers, "t-commit", first)
+	waitFor(t, 30*time.Second, func() bool { return first.total() == 10 })
+	stop() // graceful stop commits marked offsets
+
+	produce(t, brokers, "t-commit", 5) // values 0..4 again, but new offsets
+	second := &collector{byKey: map[string][]string{}, attempts: map[string]int{}}
+	stop = runConsumer(t, brokers, "t-commit", second)
+	defer stop()
+	waitFor(t, 30*time.Second, func() bool { return second.total() >= 5 })
+	time.Sleep(time.Second) // give any wrongly re-delivered records time to show up
+
+	if got := second.total(); got != 5 {
+		t.Fatalf("after restart handled %d records, want only the 5 new ones", got)
+	}
+}

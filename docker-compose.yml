@@ -90,6 +90,23 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  worker:
+    image: notification-service:dev
+    command: ["/app/worker"]
+    environment:
+      DATABASE_URL: *db-url
+      KAFKA_BROKERS: redpanda:9092
+      WEBHOOK_SECRET: dev-webhook-secret
+      RETRY_DELAYS: 10s,1m,10m
+    depends_on:
+      api:
+        condition: service_started # shares the image api builds
+      migrate:
+        condition: service_completed_successfully
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Webhook target for demos, chaos and load runs. Failure modes per request
   # via ?mode=…; random failure rates via the env vars below (0 = never).
   fakereceiver:
