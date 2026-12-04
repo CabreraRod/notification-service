@@ -1,0 +1,11 @@
+# Build output
+/bin/
+*.exe
+*.test
+*.out
+
+# Local env and tooling scratch
+.env
+.superpowers/
+.idea/
+.vscode/
