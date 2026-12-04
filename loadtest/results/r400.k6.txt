@@ -1,0 +1,41 @@
+ Container notificationservice-api-1 Running 
+ Container notificationservice-postgres-1 Running 
+ Container notificationservice-postgres-1 Waiting 
+ Container notificationservice-postgres-1 Healthy 
+ Container notificationservice-migrate-1 Starting 
+ Container notificationservice-migrate-1 Started 
+ Container notificationservice-migrate-1 Waiting 
+ Container notificationservice-migrate-1 Exited 
+ Container notificationservice-api-1 Waiting 
+ Container notificationservice-api-1 Healthy 
+ Container notificationservice-k6-run-373e62b02adc Creating 
+ Container notificationservice-k6-run-373e62b02adc Created 
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 47822   398.394369/s
+    checks_succeeded...: 100.00% 47822 out of 47822
+    checks_failed......: 0.00%   0 out of 47822
+
+    ✓ status is 202
+
+    HTTP
+    http_req_duration..............: avg=58.52ms p(50)=32.98ms p(95)=184.88ms p(99)=277.65ms max=488.38ms
+      { expected_response:true }...: avg=58.52ms p(50)=32.98ms p(95)=184.88ms p(99)=277.65ms max=488.38ms
+    http_req_failed................: 0.00%  0 out of 47822
+    http_reqs......................: 47822  398.394369/s
+
+    EXECUTION
+    dropped_iterations.............: 178    1.482878/s
+    iteration_duration.............: avg=59.3ms  p(50)=33.8ms  p(95)=185.79ms p(99)=278.19ms max=488.71ms
+    iterations.....................: 47822  398.394369/s
+    vus............................: 19     min=2          max=130
+    vus_max........................: 145    min=50         max=145
+
+    NETWORK
+    data_received..................: 8.6 MB 72 kB/s
+    data_sent......................: 15 MB  127 kB/s
+
+
+

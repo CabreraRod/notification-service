@@ -178,6 +178,17 @@ services:
       api:
         condition: service_started # shares the image api builds
 
+  # Load generator; only runs on demand (see loadtest/README.md):
+  #   docker compose --profile loadtest run --rm -e RUN_ID=r1 k6 run /loadtest/script.js
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: ["loadtest"]
+    volumes:
+      - ./loadtest:/loadtest:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redpandadata:

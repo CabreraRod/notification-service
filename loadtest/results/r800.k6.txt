@@ -1,0 +1,42 @@
+ Container notificationservice-postgres-1 Running 
+ Container notificationservice-api-1 Running 
+ Container notificationservice-postgres-1 Waiting 
+ Container notificationservice-postgres-1 Healthy 
+ Container notificationservice-migrate-1 Starting 
+ Container notificationservice-migrate-1 Started 
+ Container notificationservice-migrate-1 Waiting 
+ Container notificationservice-migrate-1 Exited 
+ Container notificationservice-api-1 Waiting 
+ Container notificationservice-api-1 Healthy 
+ Container notificationservice-k6-run-6283646c6168 Creating 
+ Container notificationservice-k6-run-6283646c6168 Created 
+time="2026-12-04T19:15:13Z" level=warning msg="Insufficient VUs, reached 500 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=constant_rate
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 58398   483.399131/s
+    checks_succeeded...: 100.00% 58398 out of 58398
+    checks_failed......: 0.00%   0 out of 58398
+
+    ✓ status is 202
+
+    HTTP
+    http_req_duration..............: avg=1s p(50)=972ms    p(95)=1.4s p(99)=1.61s max=1.71s
+      { expected_response:true }...: avg=1s p(50)=972ms    p(95)=1.4s p(99)=1.61s max=1.71s
+    http_req_failed................: 0.00% 0 out of 58398
+    http_reqs......................: 58398 483.399131/s
+
+    EXECUTION
+    dropped_iterations.............: 37605 311.281625/s
+    iteration_duration.............: avg=1s p(50)=972.74ms p(95)=1.4s p(99)=1.61s max=1.72s
+    iterations.....................: 58398 483.399131/s
+    vus............................: 498   min=141        max=500
+    vus_max........................: 500   min=142        max=500
+
+    NETWORK
+    data_received..................: 11 MB 87 kB/s
+    data_sent......................: 19 MB 154 kB/s
+
+
+
