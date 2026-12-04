@@ -9,10 +9,15 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"notification-service/internal/delivery"
 	"notification-service/internal/message"
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 // AttemptStore is the persistence the processor needs.
@@ -53,7 +58,20 @@ func NewProcessor(st AttemptStore, deliverers map[store.Channel]delivery.Deliver
 //     the ack BEFORE touching the status. A crash here re-runs
 //     the attempt; it never loses the notification.
 //  4. complete  — record the attempt and the new status in one transaction.
-func (p *Processor) Handle(ctx context.Context, msg message.Message) error {
+func (p *Processor) Handle(ctx context.Context, msg message.Message) (err error) {
+	ctx, span := otel.Tracer(telemetry.TracerName).Start(ctx, "notification.deliver",
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(
+			attribute.String("notification.id", msg.NotificationID.String()),
+			attribute.Int("notification.attempt", msg.Attempt),
+		))
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
 	log := p.logger.With("notification_id", msg.NotificationID, "attempt", msg.Attempt)
 
 	n, ok, err := p.store.ClaimAttempt(ctx, msg.NotificationID, msg.Attempt)
@@ -70,6 +88,13 @@ func (p *Processor) Handle(ctx context.Context, msg message.Message) error {
 		return fmt.Errorf("no deliverer for channel %q", n.Channel)
 	}
 	res := deliverer.Deliver(ctx, n)
+	span.SetAttributes(
+		attribute.String("notification.channel", string(n.Channel)),
+		attribute.String("delivery.result", res.Outcome.ResultString()),
+	)
+	if res.Err != nil {
+		span.SetStatus(codes.Error, res.Err.Error())
+	}
 
 	next := store.StatusDelivered
 	if res.Outcome != delivery.Success {

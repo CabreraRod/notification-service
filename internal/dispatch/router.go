@@ -12,6 +12,7 @@ import (
 	"notification-service/internal/outbox"
 	"notification-service/internal/retry"
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 // HeaderNotBefore carries the earliest time (Unix milliseconds) a retry-tier
@@ -73,6 +74,10 @@ func (r *KafkaRouter) Route(ctx context.Context, n store.Notification, attempt i
 		status = store.StatusDead
 	}
 	rec.Key = []byte(n.ID.String())
+	// Carry the current trace into the retry/DLQ record.
+	for k, v := range telemetry.InjectMap(ctx) {
+		rec.Headers[k] = v
+	}
 
 	if err := r.pub.Publish(ctx, []outbox.Record{rec}); err != nil {
 		return "", fmt.Errorf("publish to %s: %w", rec.Topic, err)

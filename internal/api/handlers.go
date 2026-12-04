@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 type createResponse struct {
@@ -52,6 +53,8 @@ func (s *server) createNotification(w http.ResponseWriter, r *http.Request) {
 		Channel:        store.Channel(req.Channel),
 		Recipient:      req.Recipient,
 		Payload:        req.Payload,
+		// Stored on the outbox row so the relay and worker continue this trace.
+		TraceHeaders: telemetry.InjectMap(r.Context()),
 	})
 	switch {
 	case errors.Is(err, store.ErrIdempotencyConflict):

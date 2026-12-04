@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"notification-service/internal/store"
 )
@@ -34,8 +35,13 @@ func NewServer(st NotificationStore, apiKey string, logger *slog.Logger) http.Ha
 	auth := requireAPIKey(apiKey)
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/notifications", auth(http.HandlerFunc(s.createNotification)))
-	mux.Handle("GET /v1/notifications/{id}", auth(http.HandlerFunc(s.getNotification)))
+	// route registers h under pattern and starts a server span named after the
+	// pattern (low cardinality: "GET /v1/notifications/{id}", not the raw path).
+	route := func(pattern string, h http.Handler) {
+		mux.Handle(pattern, otelhttp.NewHandler(h, pattern))
+	}
+	route("POST /v1/notifications", auth(http.HandlerFunc(s.createNotification)))
+	route("GET /v1/notifications/{id}", auth(http.HandlerFunc(s.getNotification)))
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 	return mux

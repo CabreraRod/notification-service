@@ -19,6 +19,7 @@ import (
 	"notification-service/internal/api"
 	"notification-service/internal/config"
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 func main() {
@@ -30,7 +31,7 @@ func main() {
 		os.Exit(probe(addr))
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "api")
+	logger := telemetry.NewLogger("api")
 	if err := run(addr, logger); err != nil {
 		logger.Error("api stopped", "error", err)
 		os.Exit(1)
@@ -49,6 +50,17 @@ func run(addr string, logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := telemetry.SetupTracing(ctx, "api")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Flush buffered spans; ctx is already cancelled at this point.
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(flushCtx)
+	}()
 
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {

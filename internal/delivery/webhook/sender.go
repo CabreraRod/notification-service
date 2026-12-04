@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"notification-service/internal/delivery"
 	"notification-service/internal/store"
 )
@@ -35,6 +37,8 @@ type Sender struct {
 func NewHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
+		// Client spans for outbound webhooks; also injects traceparent into the request.
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

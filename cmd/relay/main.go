@@ -16,12 +16,13 @@ import (
 	"notification-service/internal/config"
 	"notification-service/internal/kafka"
 	"notification-service/internal/outbox"
+	"notification-service/internal/telemetry"
 )
 
 var defaultRetryDelays = []time.Duration{10 * time.Second, time.Minute, 10 * time.Minute}
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "relay")
+	logger := telemetry.NewLogger("relay")
 	if err := run(logger); err != nil {
 		logger.Error("relay stopped", "error", err)
 		os.Exit(1)
@@ -60,6 +61,17 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := telemetry.SetupTracing(ctx, "relay")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Flush buffered spans; ctx is already cancelled at this point.
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(flushCtx)
+	}()
 
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {

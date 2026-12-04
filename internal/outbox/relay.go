@@ -8,6 +8,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"notification-service/internal/telemetry"
 )
 
 // Record is one message for the broker.
@@ -68,8 +74,9 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("relay: claim: %w", err)
 	}
 	var (
-		ids  []int64
-		recs []Record
+		ids   []int64
+		recs  []Record
+		spans []trace.Span
 	)
 	for rows.Next() {
 		var (
@@ -79,14 +86,19 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 		)
 		if err := rows.Scan(&id, &notifID, &rec.Topic, &rec.Value, &rec.Headers); err != nil {
 			rows.Close()
+			endSpans(spans, err)
 			return 0, fmt.Errorf("relay: scan: %w", err)
 		}
 		// Keying by notification id keeps one notification's messages on one partition.
 		rec.Key = []byte(notifID.String())
+		var span trace.Span
+		rec.Headers, span = startPublishSpan(ctx, notifID.String(), rec)
+		spans = append(spans, span)
 		ids = append(ids, id)
 		recs = append(recs, rec)
 	}
 	if err := rows.Err(); err != nil {
+		endSpans(spans, err)
 		return 0, fmt.Errorf("relay: claim: %w", err)
 	}
 	if len(recs) == 0 {
@@ -95,7 +107,9 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 
 	// 2. Publish and wait for the broker to ack every record. On failure we
 	//    roll back: the rows stay unpublished and the next batch retries them.
-	if err := r.pub.Publish(ctx, recs); err != nil {
+	err = r.pub.Publish(ctx, recs)
+	endSpans(spans, err)
+	if err != nil {
 		return 0, fmt.Errorf("relay: publish %d records: %w", len(recs), err)
 	}
 
@@ -159,5 +173,36 @@ func (r *Relay) RunCleanup(ctx context.Context, interval, retention time.Duratio
 				r.logger.InfoContext(ctx, "outbox cleanup", "deleted", n)
 			}
 		}
+	}
+}
+
+// startPublishSpan continues the trace stored with the outbox row (the API
+// request) with a producer span, and returns the record headers carrying that
+// span's context, so the worker's span becomes its child.
+func startPublishSpan(ctx context.Context, notificationID string, rec Record) (map[string]string, trace.Span) {
+	ctx = telemetry.ExtractMap(ctx, rec.Headers)
+	ctx, span := otel.Tracer(telemetry.TracerName).Start(ctx, "outbox.publish",
+		trace.WithSpanKind(trace.SpanKindProducer),
+		trace.WithAttributes(
+			attribute.String("notification.id", notificationID),
+			attribute.String("messaging.destination.name", rec.Topic),
+		))
+	headers := make(map[string]string, len(rec.Headers)+2)
+	for k, v := range rec.Headers {
+		headers[k] = v
+	}
+	for k, v := range telemetry.InjectMap(ctx) {
+		headers[k] = v
+	}
+	return headers, span
+}
+
+func endSpans(spans []trace.Span, err error) {
+	for _, s := range spans {
+		if err != nil {
+			s.RecordError(err)
+			s.SetStatus(codes.Error, "publish failed")
+		}
+		s.End()
 	}
 }

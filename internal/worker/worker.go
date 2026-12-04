@@ -21,6 +21,7 @@ import (
 	"notification-service/internal/message"
 	"notification-service/internal/retry"
 	"notification-service/internal/store"
+	"notification-service/internal/telemetry"
 )
 
 // Config is everything the worker needs.
@@ -119,6 +120,7 @@ func handler(proc *dispatch.Processor, logger *slog.Logger) dispatch.HandleFunc 
 				"topic", rec.Topic, "partition", rec.Partition, "offset", rec.Offset, "error", err)
 			return nil
 		}
-		return proc.Handle(ctx, msg)
+		// Continue the trace carried in the record headers (API → relay → here).
+		return proc.Handle(telemetry.ExtractRecord(ctx, rec), msg)
 	}
 }
