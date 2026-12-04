@@ -1,0 +1,35 @@
+# Local stack. `docker compose up` is the only command needed.
+# Credentials below are development defaults, not secrets.
+
+x-db-env: &db-url "postgres://notif:notif@postgres:5432/notif?sslmode=disable"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: notif
+      POSTGRES_PASSWORD: notif
+      POSTGRES_DB: notif
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notif -d notif"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: applies migrations/ and exits 0. Services that need the schema
+  # depend on it with condition: service_completed_successfully.
+  migrate:
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", *db-url, "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
