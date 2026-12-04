@@ -72,11 +72,16 @@ func TestE2E_RetryThenSuccess(t *testing.T) {
 	if len(got) != 3 || got[0] != "retryable_error" || got[1] != "retryable_error" || got[2] != "success" {
 		t.Fatalf("attempt results = %v", got)
 	}
-	attempts := n["attempts"].([]any)
-	first, _ := time.Parse(time.RFC3339Nano, attempts[0].(map[string]any)["created_at"].(string))
-	second, _ := time.Parse(time.RFC3339Nano, attempts[1].(map[string]any)["created_at"].(string))
-	if gap := second.Sub(first); gap < 240*time.Millisecond {
-		t.Fatalf("attempt 2 came %v after attempt 1; want >= 240ms (300ms - 20%% jitter)", gap)
+	// Measure at the receiver: request 1 arrives before the retry is scheduled
+	// and request 2 only after it is due, so their gap is at least the tier-1
+	// delay minus jitter. (delivery_attempts.created_at is written after each
+	// attempt completes, so it under-measures the gap on a busy machine.)
+	arrivals := s.Receiver().RequestTimes(id)
+	if len(arrivals) != 3 {
+		t.Fatalf("receiver saw %d requests, want 3", len(arrivals))
+	}
+	if gap := arrivals[1].Sub(arrivals[0]); gap < 240*time.Millisecond {
+		t.Fatalf("request 2 came %v after request 1; want >= 240ms (300ms - 20%% jitter)", gap)
 	}
 	if st := s.ReceiverStats(); st.Received != 1 {
 		t.Fatalf("receiver acknowledged %d deliveries, want 1", st.Received)

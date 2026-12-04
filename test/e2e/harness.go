@@ -274,3 +274,6 @@ func (s *Stack) UnpublishedOutboxRows() int {
 	}
 	return n
 }
+
+// Receiver returns the in-process fake receiver.
+func (s *Stack) Receiver() *fakereceiver.Server { return s.receiver }

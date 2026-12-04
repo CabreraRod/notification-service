@@ -49,17 +49,19 @@ type Server struct {
 	mux *http.ServeMux
 
 	mu       sync.Mutex
-	acked    map[string]int // notification id → 2xx responses sent
-	attempts map[string]int // notification id → requests seen (for fail_first)
+	acked    map[string]int         // notification id → 2xx responses sent
+	attempts map[string]int         // notification id → requests seen (for fail_first)
+	arrivals map[string][]time.Time // notification id → when each signed request arrived
 	received int
 }
 
 // New returns a receiver. A nil cfg.Rand gets a time-seeded source.
 func New(cfg Config) *Server {
 	if cfg.Rand == nil {
-		cfg.Rand = rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0))
+		// Failure injection for tests, not security: math/rand is the right tool.
+		cfg.Rand = rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)) //nolint:gosec // see above
 	}
-	s := &Server{cfg: cfg, acked: map[string]int{}, attempts: map[string]int{}}
+	s := &Server{cfg: cfg, acked: map[string]int{}, attempts: map[string]int{}, arrivals: map[string][]time.Time{}}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("POST /hook", s.hook)
 	s.mux.HandleFunc("GET /stats", s.stats)
@@ -82,6 +84,9 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.Header.Get("X-Notification-Id")
+	s.mu.Lock()
+	s.arrivals[id] = append(s.arrivals[id], time.Now())
+	s.mu.Unlock()
 
 	if s.cfg.Latency > 0 && !sleep(r, s.cfg.Latency) {
 		return
@@ -147,7 +152,7 @@ func (s *Server) stats(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) reset(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
-	s.acked, s.attempts, s.received = map[string]int{}, map[string]int{}, 0
+	s.acked, s.attempts, s.arrivals, s.received = map[string]int{}, map[string]int{}, map[string][]time.Time{}, 0
 	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -160,4 +165,12 @@ func sleep(r *http.Request, d time.Duration) bool {
 	case <-r.Context().Done():
 		return false
 	}
+}
+
+// RequestTimes returns when each signed request for notification id arrived,
+// failed ones included, in arrival order. Tests use it to check retry spacing.
+func (s *Server) RequestTimes(id string) []time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]time.Time(nil), s.arrivals[id]...)
 }

@@ -115,3 +115,21 @@ func TestFakeReceiver_RandomFailureRate(t *testing.T) {
 		t.Fatalf("Fail5xxRate=1 gave %d", code)
 	}
 }
+
+func TestFakeReceiver_RecordsRequestTimes(t *testing.T) {
+	s := newServer()
+	send(t, s, signedRequest(t, "/hook?mode=fail_first&n=1", "id-1"))
+	time.Sleep(20 * time.Millisecond)
+	send(t, s, signedRequest(t, "/hook?mode=fail_first&n=1", "id-1"))
+
+	times := s.RequestTimes("id-1")
+	if len(times) != 2 {
+		t.Fatalf("got %d request times, want 2 (failed requests count too)", len(times))
+	}
+	if gap := times[1].Sub(times[0]); gap < 20*time.Millisecond {
+		t.Fatalf("gap = %v", gap)
+	}
+	if len(s.RequestTimes("unknown")) != 0 {
+		t.Fatal("unknown id has request times")
+	}
+}

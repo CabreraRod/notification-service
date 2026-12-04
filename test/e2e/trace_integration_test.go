@@ -38,7 +38,7 @@ func TestE2E_SingleTraceAcrossServices(t *testing.T) {
 	for _, span := range recorder.Ended() {
 		attrs := map[string]string{}
 		for _, a := range span.Attributes() {
-			attrs[string(a.Key)] = a.Value.Emit()
+			attrs[string(a.Key)] = a.Value.String()
 		}
 		// Only look at spans belonging to this notification's journey.
 		switch {
