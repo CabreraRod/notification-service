@@ -50,6 +50,10 @@ type Stack struct {
 	Brokers     []string
 	MailpitURL  string
 	receiver    *fakereceiver.Server
+
+	logger    *slog.Logger
+	producer  *kgo.Client
+	stopRelay func()
 }
 
 // StartStack starts containers and every component; all stop when t ends.
@@ -82,18 +86,14 @@ func StartStack(t *testing.T, cfg StackConfig) *Stack {
 	t.Cleanup(apiSrv.Close)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{}, 2)
-	t.Cleanup(func() { cancel(); <-done; <-done })
+	done := make(chan struct{}, 1)
+	t.Cleanup(func() { cancel(); <-done })
 
 	producer, err := kafka.NewClient(brokers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(producer.Close)
-	go func() {
-		defer func() { done <- struct{}{} }()
-		_ = outbox.NewRelay(pool, kafka.NewPublisher(producer), 100, logger).Run(ctx, 20*time.Millisecond)
-	}()
 	go func() {
 		defer func() { done <- struct{}{} }()
 		err := worker.Run(ctx, worker.Config{
@@ -105,7 +105,11 @@ func StartStack(t *testing.T, cfg StackConfig) *Stack {
 		}
 	}()
 
-	return &Stack{t: t, APIURL: apiSrv.URL, ReceiverURL: receiverSrv.URL, Pool: pool, Brokers: brokers, MailpitURL: mailpitURL, receiver: receiver}
+	s := &Stack{t: t, APIURL: apiSrv.URL, ReceiverURL: receiverSrv.URL, Pool: pool, Brokers: brokers,
+		MailpitURL: mailpitURL, receiver: receiver, logger: logger, producer: producer}
+	s.StartRelay()
+	t.Cleanup(s.StopRelay)
+	return s
 }
 
 // Post submits a notification and returns the response and decoded body.
@@ -237,4 +241,36 @@ func (s *Stack) MailpitSubjects() []string {
 		subjects[i] = m.Subject
 	}
 	return subjects
+}
+
+// StartRelay starts a relay instance (a no-op if one is running).
+func (s *Stack) StartRelay() {
+	if s.stopRelay != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = outbox.NewRelay(s.Pool, kafka.NewPublisher(s.producer), 100, s.logger).Run(ctx, 20*time.Millisecond)
+	}()
+	s.stopRelay = func() { cancel(); <-done }
+}
+
+// StopRelay stops the running relay and waits for it to exit.
+func (s *Stack) StopRelay() {
+	if s.stopRelay != nil {
+		s.stopRelay()
+		s.stopRelay = nil
+	}
+}
+
+// UnpublishedOutboxRows counts outbox rows the relay has not published.
+func (s *Stack) UnpublishedOutboxRows() int {
+	s.t.Helper()
+	var n int
+	if err := s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM outbox WHERE published_at IS NULL`).Scan(&n); err != nil {
+		s.t.Fatal(err)
+	}
+	return n
 }

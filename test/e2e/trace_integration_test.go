@@ -27,7 +27,11 @@ func TestE2E_SingleTraceAcrossServices(t *testing.T) {
 	s := StartStack(t, StackConfig{})
 	id := post(t, s, "traced", "mode=fail_first&n=1") // one failure, one retry, one success
 	s.WaitStatus(id, store.StatusDelivered, 30*time.Second)
-	time.Sleep(200 * time.Millisecond) // let the last spans end
+	// The worker commits the status before its span ends; poll until it has.
+	deadline := time.Now().Add(5 * time.Second)
+	for countEnded(recorder, "notification.deliver") < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 
 	byName := map[string]int{}
 	var traceIDs = map[string]bool{}
@@ -57,4 +61,14 @@ func TestE2E_SingleTraceAcrossServices(t *testing.T) {
 	if len(traceIDs) != 1 {
 		t.Fatalf("spans belong to %d traces, want 1: %v", len(traceIDs), traceIDs)
 	}
+}
+
+func countEnded(r *tracetest.SpanRecorder, name string) int {
+	n := 0
+	for _, s := range r.Ended() {
+		if s.Name() == name {
+			n++
+		}
+	}
+	return n
 }

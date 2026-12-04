@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -139,5 +140,29 @@ func TestE2E_EmailHappyPath(t *testing.T) {
 	}
 	if subjects := s.MailpitSubjects(); len(subjects) != 1 || subjects[0] != "Welcome" {
 		t.Fatalf("mailpit subjects = %v", subjects)
+	}
+}
+
+func TestE2E_RelayRestart_NoLoss(t *testing.T) {
+	s := StartStack(t, StackConfig{})
+	const total = 100
+	ids := make([]string, 0, total)
+
+	for i := range total {
+		if i == total/2 {
+			s.StopRelay() // the relay dies halfway through; the API keeps accepting
+		}
+		ids = append(ids, post(t, s, fmt.Sprintf("restart-%d", i), "mode=ok"))
+	}
+	if unpublished := s.UnpublishedOutboxRows(); unpublished == 0 {
+		t.Fatal("expected a backlog while the relay was down")
+	}
+
+	s.StartRelay() // a new relay instance picks up the backlog
+	for _, id := range ids {
+		s.WaitStatus(id, store.StatusDelivered, 60*time.Second)
+	}
+	if st := s.ReceiverStats(); st.Unique != total {
+		t.Fatalf("receiver saw %d distinct notifications, want %d", st.Unique, total)
 	}
 }
