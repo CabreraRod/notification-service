@@ -1,21 +1,21 @@
 {
-  "accepted": 8986,
-  "delivered": 8812,
-  "dead": 174,
+  "accepted": 8987,
+  "delivered": 8784,
+  "dead": 203,
   "lost": 0,
   "unexpected": 0,
-  "started_at": "2026-12-05T04:14:23.0152719Z",
+  "started_at": "2026-12-05T04:34:22.5381217Z",
   "load_duration": "3m0s",
   "rate_per_second": 50,
   "requests_scheduled": 9000,
   "requests_sent": 9000,
   "rejected": {
-    "count": 14,
+    "count": 13,
     "by_cause": {
-      "status 500": 14
+      "status 500": 13
     },
     "first_at": "1m9s",
-    "last_at": "1m13s"
+    "last_at": "1m9s"
   },
   "faults": [
     "t+18s kill worker",
@@ -25,9 +25,9 @@
     "t+1m59s restart redpanda",
     "t+2m24s kill worker"
   ],
-  "seconds_to_drain_after_load": 27.2877002,
-  "receiver_acknowledged": 8812,
-  "receiver_unique": 8812,
+  "seconds_to_drain_after_load": 26.9260881,
+  "receiver_acknowledged": 8784,
+  "receiver_unique": 8784,
   "receiver_duplicates": 0,
   "host": {
     "docker_resources": "12 cpus, 16421363712 bytes",

@@ -61,7 +61,7 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
 
 | Guarantee | How | Evidence |
 |---|---|---|
-| No accepted notification was lost in any failure mode tested, under the durability assumptions below | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,986 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
+| No accepted notification was lost in any failure mode tested, under the durability assumptions below | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,987 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
 | Retrying a POST is safe | `Idempotency-Key` is unique. The same body returns the original (`200`, `Idempotent-Replayed: true`); a different body returns `422`. Concurrent duplicates resolve to one row. | `TestCreate_ConcurrentSameKey` (20 concurrent requests → 1 row), `TestCreate_SameKeyDifferentHash_Conflict` |
 | Duplicate Kafka messages don't cause duplicate attempts | Each message names its attempt number. A conditional `UPDATE` claims it only if that attempt is the next one. | `TestE2E_DuplicateDispatch_NoDoubleDelivery`, `TestDuplicateDispatchWhileRetrying_NoSecondChain` |
 | Receivers can dedupe and authenticate | `X-Notification-Id` is the same on every retry. `X-Signature` is an HMAC-SHA256 over `timestamp.body`, and `X-Timestamp` lets receivers reject old requests. Emails carry a stable `Message-ID`. | `TestSign_KnownVector` (vector computed with `openssl`), `TestVerify_*`, `TestSender_SendsSignedRequest` |
@@ -95,8 +95,8 @@ must not lose commits.
   whether it arrived. Sending again risks a duplicate; giving up risks a loss.
   This service sends again. Receivers must dedupe on `X-Notification-Id`. In
   chaos runs, where workers are killed and restarted, the receiver got 2
-  duplicate deliveries out of 8,735 in one run and none out of 8,812 in the
-  latest.
+  duplicate deliveries out of 8,735 in one run and none in the two latest
+  (8,812 and 8,784 delivered).
 - **Ordering.** Notifications are not ordered relative to each other. A retried
   notification can arrive after a newer one.
 - **Isolation between receivers.** Notifications are spread across partitions
@@ -227,35 +227,37 @@ minutes of load at 50 notifications/s (9,000 scheduled, 9,000 sent) while it:
 
 | Accepted | Lost | Delivered | Dead (all expected) | Receiver duplicates | Rejected |
 |---|---|---|---|---|---|
-| 8,986 | **0** | 8,812 | 174 | 0 | 14 |
+| 8,987 | **0** | 8,784 | 203 | 0 | 13 |
 
 - **Every accepted notification was terminal** 27 s after the load stopped.
-- **All 14 rejected requests got an HTTP 500**, between t+1m9s and t+1m13s,
-  just after the Postgres restart at t+1m8s. They were never accepted.
+- **All 13 rejected requests got an HTTP 500**, at t+1m9s, just after the
+  Postgres restart at t+1m8s. They were never accepted.
 - **No duplicates this time.** The previous run, before per-partition
   concurrency, had 2 out of 8,735. Duplicates remain possible (at-least-once);
   whether a run sees any depends on where the kills land.
 
-**Load test** (k6, 2 minutes per rate). [Results, method and raw outputs](loadtest/results/2026-12-04.md).
-The laptop was shared with other desktop applications while it ran, so latencies
-varied a lot between two series run the same day. The table gives the range
-across both series:
+**Load test** (k6, 2 minutes per rate, run one after another on a fresh stack).
+[Latest results, method and raw outputs](loadtest/results/2026-12-05.md); earlier
+series on the one-record-at-a-time consumer in [2026-12-04](loadtest/results/2026-12-04.md).
+The laptop was shared (host CPU 55–77% on average during the runs), so read
+these as this-laptop-today, not as capacity:
 
-| Target rate | API p50 | End-to-end p50 (accepted → delivered) | Delivery rate |
-|---|---|---|---|
-| 200/s | 17–26 ms | 72–379 ms | 190–199/s |
-| 300/s | 22–40 ms | 2.6–8.7 s | 262–296/s |
-| 400/s | 33–37 ms | 18–22 s (backlog) | 322–331/s |
+| Target rate | Achieved | API p50 / p99 | End-to-end p50 / p99 (accepted → delivered) | Delivery rate |
+|---|---|---|---|---|
+| 200/s | 200.0/s | 7.0 / 26.7 ms | 21 ms / 145 ms | 200.0/s |
+| 300/s | 300.0/s | 7.8 / 17.1 ms | 20 ms / 90 ms | 299.9/s |
+| 400/s | 400.0/s | 7.7 / 17.0 ms | 20 ms / 80 ms | 400.0/s |
+| 800/s | 797.6/s | 9.2 / 203 ms | 266 ms / 13.2 s | 737.9/s |
 
-What held in every run:
-- **No failed request and no lost notification.**
-- **One worker delivers about 260–330 notifications/s.** Above that, the backlog
-  grows during the load and end-to-end latency becomes queueing time. In the
-  series where consumer lag was recorded, the backlog drained within 45 s of the
-  load stopping.
-- **The API saturates below 800 req/s.** At a target of 800/s, raising k6's
-  concurrency from 500 to 2,000 VUs lowered accepted throughput from 483/s to
-  381/s, so the server was the limit, not the load generator.
+What the runs show:
+- **No failed request and no lost notification** at any rate.
+- **One worker keeps up with 400/s** with no backlog. At 800/s it falls behind
+  during the load and the backlog drains within about 16 s after it stops.
+- **The old ceiling was the consumer.** With one record at a time per partition,
+  the same worker delivered about 260–330/s and end-to-end latency at 400/s was
+  18–22 s. Per-partition concurrency removed that limit.
+- **Limits not found:** no rate above 800/s was run, so neither the API's nor the
+  worker's limit on this code is known.
 
 **Head-of-line benchmark** ([results, method and raw outputs](loadtest/results/2026-12-05-head-of-line.md)).
 100 healthy webhooks/s plus webhooks to a receiver that hangs past the 5 s

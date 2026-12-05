@@ -1,0 +1,10 @@
+== status counts
+  status   | count 
+-----------+-------
+ delivered | 24001
+
+== end-to-end delivery (accepted -> delivered)
+ delivered | e2e_p50_ms | e2e_p99_ms | e2e_max_ms | delivered_per_sec 
+-----------+------------+------------+------------+-------------------
+     24001 |       21.4 |      144.6 |      567.1 |             200.0
+
