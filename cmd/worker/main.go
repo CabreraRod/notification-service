@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"notification-service/internal/config"
+	"notification-service/internal/dispatch"
 	"notification-service/internal/kafka"
 	"notification-service/internal/telemetry"
 	"notification-service/internal/worker"
@@ -44,6 +45,13 @@ func run(logger *slog.Logger) error {
 	retryDelays, err := config.Durations("RETRY_DELAYS", defaultRetryDelays)
 	if err != nil {
 		return err
+	}
+	concurrency, err := config.Int("WORKER_PARTITION_CONCURRENCY", dispatch.DefaultPartitionConcurrency)
+	if err != nil {
+		return err
+	}
+	if concurrency < 1 {
+		return fmt.Errorf("config: WORKER_PARTITION_CONCURRENCY=%d must be at least 1", concurrency)
 	}
 	smtpAddr := config.String("SMTP_ADDR", "")
 	if smtpAddr == "" {
@@ -79,5 +87,7 @@ func run(logger *slog.Logger) error {
 		RetryDelays:   retryDelays,
 		SMTPAddr:      smtpAddr,
 		MailFrom:      config.String("MAIL_FROM", "noreply@notification-service.local"),
+
+		PartitionConcurrency: concurrency,
 	}, logger)
 }

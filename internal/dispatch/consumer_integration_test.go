@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
+	"sort"
 	"strconv"
 	"sync"
 	"testing"
@@ -207,4 +209,126 @@ func runConsumerGroup(t *testing.T, brokers []string, group, topic string, c *co
 	done := make(chan struct{})
 	go func() { defer close(done); _ = cons.Run(ctx) }()
 	return func() { cancel(); <-done }
+}
+
+// produceOne writes records with the given values, each under its own key, to
+// a single-partition topic, so every record shares one partition.
+func produceOne(t *testing.T, brokers []string, topic string, values ...string) {
+	t.Helper()
+	cl, err := kafka.NewClient(brokers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if err := kafka.EnsureTopics(context.Background(), cl, []kafka.TopicSpec{{Name: topic, Partitions: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range values {
+		rec := &kgo.Record{Topic: topic, Key: []byte("key-" + v), Value: []byte(v)}
+		if err := cl.ProduceSync(context.Background(), rec).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func startConsumer(t *testing.T, cfg dispatch.ConsumerConfig, handle dispatch.HandleFunc) (stop func()) {
+	t.Helper()
+	cons, err := dispatch.NewConsumer(cfg, handle, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cons.Run(ctx) }()
+	var once sync.Once
+	stop = func() { once.Do(func() { cancel(); <-done }) }
+	t.Cleanup(stop)
+	return stop
+}
+
+// A receiver that hangs must not hold up unrelated records that happen to
+// share its partition: the fast record behind the slow one is handled while
+// the slow one is still in flight.
+func TestConsumer_SlowRecordDoesNotDelayFastRecordOnSamePartition(t *testing.T) {
+	brokers := testenv.Redpanda(t)
+	produceOne(t, brokers, "t-hol", "slow", "fast")
+
+	release := make(chan struct{})
+	fastDone := make(chan struct{})
+	handle := func(ctx context.Context, rec *kgo.Record) error {
+		switch string(rec.Value) {
+		case "slow":
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		case "fast":
+			close(fastDone)
+		}
+		return nil
+	}
+	startConsumer(t, dispatch.ConsumerConfig{
+		Brokers: brokers, Group: "hol-group", Topics: []string{"t-hol"},
+		PartitionConcurrency: 4, ShutdownGrace: time.Second,
+	}, handle)
+
+	select {
+	case <-fastDone:
+	case <-time.After(20 * time.Second):
+		t.Fatal("fast record was not handled while a slow record on the same partition was in flight")
+	}
+	close(release)
+}
+
+// Records finish out of order inside a partition, but the committed offset
+// only ever covers a contiguous prefix of finished records. Here offset 1
+// never finishes, so after a restart the group must resume at offset 1, not
+// after the records 2..4 that did finish.
+func TestConsumer_WatermarkNeverCommitsPastUnfinishedOffset(t *testing.T) {
+	brokers := testenv.Redpanda(t)
+	produceOne(t, brokers, "t-watermark", "0", "1", "2", "3", "4")
+
+	var (
+		mu      sync.Mutex
+		handled = map[string]int{}
+	)
+	count := func(v string) int { mu.Lock(); defer mu.Unlock(); return handled[v] }
+	first := func(ctx context.Context, rec *kgo.Record) error {
+		if string(rec.Value) == "1" {
+			<-ctx.Done() // hangs until the shutdown grace runs out
+			return ctx.Err()
+		}
+		mu.Lock()
+		handled[string(rec.Value)]++
+		mu.Unlock()
+		return nil
+	}
+	stop := startConsumer(t, dispatch.ConsumerConfig{
+		Brokers: brokers, Group: "watermark-group", Topics: []string{"t-watermark"},
+		PartitionConcurrency: 8, ShutdownGrace: 500 * time.Millisecond, RetryBackoff: 50 * time.Millisecond,
+	}, first)
+	waitFor(t, 30*time.Second, func() bool {
+		return count("0") == 1 && count("2") == 1 && count("3") == 1 && count("4") == 1
+	})
+	time.Sleep(1500 * time.Millisecond) // let the autocommit tick run with 2..4 finished
+	stop()
+
+	second := &collector{byKey: map[string][]string{}, attempts: map[string]int{}}
+	startConsumer(t, dispatch.ConsumerConfig{
+		Brokers: brokers, Group: "watermark-group", Topics: []string{"t-watermark"},
+		RetryBackoff: 50 * time.Millisecond,
+	}, second.handle)
+	waitFor(t, 30*time.Second, func() bool { return second.total() >= 4 })
+	time.Sleep(time.Second) // give a wrongly redelivered offset 0 time to show up
+
+	var got []string
+	second.mu.Lock()
+	for _, vs := range second.byKey {
+		got = append(got, vs...)
+	}
+	second.mu.Unlock()
+	sort.Strings(got)
+	if want := []string{"1", "2", "3", "4"}; !slices.Equal(got, want) {
+		t.Fatalf("after restart handled %v, want %v (resume at the unfinished offset 1)", got, want)
+	}
 }

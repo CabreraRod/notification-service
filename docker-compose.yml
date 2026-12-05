@@ -112,6 +112,7 @@ services:
       RETRY_DELAYS: 10s,1m,10m
       SMTP_ADDR: mailpit:1025
       MAIL_FROM: noreply@notification-service.local
+      WORKER_PARTITION_CONCURRENCY: "8"
     ports:
       - "9102:9102"
     depends_on:

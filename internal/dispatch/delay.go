@@ -11,10 +11,12 @@ import (
 
 // WaitUntilDue blocks until rec's not-before time has passed.
 //
-// While it waits, fetching for rec's partition is paused, so the client does
-// not keep buffering records that will wait anyway. Records in one retry tier
-// all carry the same delay, so they become due roughly in offset order and
-// waiting on the head of the partition is waiting on the earliest one.
+// While it waits, fetching for rec's partition is paused (pause and resume are
+// reference-counted by the consumer, so several waiting records and a full
+// buffer can hold the pause at once), so the client does not keep buffering
+// records that will wait anyway. Records in one retry tier all carry the same
+// delay, so they become due roughly in offset order: the records waiting in a
+// partition's slots are the earliest ones.
 //
 // A record without the header (first attempts) proceeds at once. A malformed
 // header is logged and the record proceeds too: delivering a retry early is
