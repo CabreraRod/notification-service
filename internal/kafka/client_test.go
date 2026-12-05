@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"testing"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
@@ -20,6 +21,29 @@ func TestNewProducer_DurabilitySettings(t *testing.T) {
 	}
 	if disabled, _ := cl.OptValue(kgo.DisableIdempotentWrite).(bool); disabled {
 		t.Error("idempotent writes are disabled; want them on")
+	}
+}
+
+// Without a delivery timeout, a produce to an unreachable broker never
+// returns, and the relay holds its outbox transaction (and a Postgres
+// connection, idle in transaction) for as long as Kafka is down.
+func TestNewProducer_RecordDeliveryTimeout(t *testing.T) {
+	cl, err := NewProducer([]string{"localhost:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if got := cl.OptValue(kgo.RecordDeliveryTimeout); got != 30*time.Second {
+		t.Errorf("RecordDeliveryTimeout = %v, want 30s", got)
+	}
+
+	short, err := NewProducer([]string{"localhost:1"}, kgo.RecordDeliveryTimeout(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer short.Close()
+	if got := short.OptValue(kgo.RecordDeliveryTimeout); got != time.Second {
+		t.Errorf("overridden RecordDeliveryTimeout = %v, want 1s", got)
 	}
 }
 

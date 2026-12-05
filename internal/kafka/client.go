@@ -3,6 +3,7 @@ package kafka
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
@@ -36,10 +37,26 @@ func NewClient(brokers []string, opts ...kgo.Opt) (*kgo.Client, error) {
 //     changes a notification's status, only after that ack.
 //   - Idempotent writes (franz-go's default, kept on): a produce retried after
 //     a lost response is not written twice.
+//   - A record delivery timeout (DefaultRecordDeliveryTimeout). franz-go's
+//     default is none: with the broker unreachable, a produce never returns.
+//     The relay publishes inside its outbox transaction, so that would hold a
+//     Postgres connection idle in transaction, with the batch's row locks, for
+//     as long as Kafka is down. With the timeout the produce fails, the
+//     transaction rolls back and the next batch retries the rows.
 //
 // What "has it" means is the broker's business: with Redpanda's write caching
 // on (as in the local compose stack), a replica acknowledges before its fsync.
 // See the README's durability assumptions.
+//
+// Options in opts are applied after these, so they can override them.
 func NewProducer(brokers []string, opts ...kgo.Opt) (*kgo.Client, error) {
-	return NewClient(brokers, append([]kgo.Opt{kgo.RequiredAcks(kgo.AllISRAcks())}, opts...)...)
+	defaults := []kgo.Opt{
+		kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.RecordDeliveryTimeout(DefaultRecordDeliveryTimeout),
+	}
+	return NewClient(brokers, append(defaults, opts...)...)
 }
+
+// DefaultRecordDeliveryTimeout is how long NewProducer's clients try to
+// deliver a record before failing it.
+const DefaultRecordDeliveryTimeout = 30 * time.Second

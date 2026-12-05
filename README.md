@@ -48,7 +48,7 @@ flowchart LR
 | Binary | Role |
 |---|---|
 | `cmd/api` | Validates requests. Writes the notification and its outbox row in one transaction. Serves status and attempt history. |
-| `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. Several can run side by side. |
+| `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. If Kafka is down, a batch fails after 30 s and rolls back instead of holding its transaction open. Several can run side by side. |
 | `cmd/worker` | Consumes dispatch and retry topics. Claims each attempt idempotently, delivers it, and routes failures. |
 | `cmd/fakereceiver` | Webhook target with failure modes, used by the tests, the chaos run and the load test. |
 

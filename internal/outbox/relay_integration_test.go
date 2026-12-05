@@ -172,6 +172,50 @@ func TestPublishBatch_PublisherError_LeavesRowsUnpublished(t *testing.T) {
 	}
 }
 
+// With Kafka unreachable, a batch must fail after the producer's delivery
+// timeout instead of blocking forever, roll back (rows stay unpublished), and
+// not leave a connection idle in a transaction that holds the row locks.
+func TestPublishBatch_BrokerDown_TimesOutAndReleasesTransaction(t *testing.T) {
+	pool := newPool(t)
+	enqueue(t, pool, 3)
+
+	const deliveryTimeout = 2 * time.Second
+	producer, err := kafka.NewProducer([]string{"127.0.0.1:1"}, kgo.RecordDeliveryTimeout(deliveryTimeout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(producer.Close)
+	relay := outbox.NewRelay(pool, kafka.NewPublisher(producer), 10, discard)
+
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := relay.PublishBatch(context.Background()) // no deadline: only the producer's timeout can end it
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("PublishBatch succeeded with no broker")
+		}
+		t.Logf("failed after %v: %v", time.Since(start).Round(100*time.Millisecond), err)
+	case <-time.After(5 * deliveryTimeout):
+		t.Fatalf("PublishBatch still blocked after %v with the broker down", 5*deliveryTimeout)
+	}
+
+	if n := unpublished(t, pool); n != 3 {
+		t.Errorf("unpublished = %d, want 3 (the batch must roll back)", n)
+	}
+	var idle int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`).Scan(&idle); err != nil {
+		t.Fatal(err)
+	}
+	if idle != 0 {
+		t.Errorf("%d connections idle in transaction after the failed batch, want 0", idle)
+	}
+}
+
 func TestPublishBatch_ConcurrentRelaysSkipLocked(t *testing.T) {
 	pool := newPool(t)
 	enqueue(t, pool, 200)
