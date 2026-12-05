@@ -135,8 +135,12 @@ func TestCompleteAttempt_WritesRowAndStatus(t *testing.T) {
 		HTTPStatus: &code, Error: &msg, Duration: 42 * time.Millisecond,
 	}
 
-	if err := st.CompleteAttempt(context.Background(), rec, store.StatusRetrying); err != nil {
+	applied, err := st.CompleteAttempt(context.Background(), rec, store.StatusRetrying)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !applied {
+		t.Fatal("applied = false for the attempt that held the claim")
 	}
 	if s, c := state(t, pool, n.ID); s != store.StatusRetrying || c != 1 {
 		t.Fatalf("db state = %s/%d", s, c)
@@ -158,8 +162,12 @@ func TestCompleteAttempt_StaleCompletionIgnored(t *testing.T) {
 	setState(t, pool, n.ID, store.StatusDelivered, 1)
 
 	rec := store.AttemptRecord{NotificationID: n.ID, Attempt: 1, Result: "retryable_error"}
-	if err := st.CompleteAttempt(context.Background(), rec, store.StatusRetrying); err != nil {
+	applied, err := st.CompleteAttempt(context.Background(), rec, store.StatusRetrying)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if applied {
+		t.Fatal("applied = true for a stale completion; the caller would count it as a status change")
 	}
 	if s, _ := state(t, pool, n.ID); s != store.StatusDelivered {
 		t.Fatalf("stale completion overwrote delivered with %s", s)

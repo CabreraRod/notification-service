@@ -24,7 +24,7 @@ import (
 // AttemptStore is the persistence the processor needs.
 type AttemptStore interface {
 	ClaimAttempt(ctx context.Context, id uuid.UUID, attempt int) (store.Notification, bool, error)
-	CompleteAttempt(ctx context.Context, rec store.AttemptRecord, next store.Status) error
+	CompleteAttempt(ctx context.Context, rec store.AttemptRecord, next store.Status) (applied bool, err error)
 }
 
 // FailureRouter decides where a failed attempt goes (next retry tier or the
@@ -109,10 +109,16 @@ func (p *Processor) Handle(ctx context.Context, msg message.Message) (err error)
 		}
 	}
 
-	if err := p.store.CompleteAttempt(ctx, attemptRecord(n, msg.Attempt, res), next); err != nil {
+	applied, err := p.store.CompleteAttempt(ctx, attemptRecord(n, msg.Attempt, res), next)
+	if err != nil {
 		return err
 	}
-	recordMetrics(n, res, next)
+	recordMetrics(n, res, next, applied)
+	if !applied {
+		log.InfoContext(ctx, "attempt finished, but another worker had already moved the status on",
+			"channel", n.Channel, "result", res.Outcome.ResultString())
+		return nil
+	}
 	log.InfoContext(ctx, "attempt finished", "channel", n.Channel, "result", res.Outcome.ResultString(),
 		"http_status", res.HTTPStatus, "duration_ms", res.Duration.Milliseconds(), "status", next)
 	return nil
@@ -138,9 +144,17 @@ func attemptRecord(n store.Notification, attempt int, res delivery.Result) store
 
 // recordMetrics counts a completed attempt. It runs only after the attempt
 // was recorded, so skipped duplicates and failed completions are not counted.
-func recordMetrics(n store.Notification, res delivery.Result, next store.Status) {
+//
+// Every recorded attempt counts (the delivery really happened). The final
+// outcomes (delivered, dead, end-to-end latency) count only if this attempt
+// actually moved the status: when two workers ran the same attempt, the
+// second's completion changes nothing and must not count a second delivery.
+func recordMetrics(n store.Notification, res delivery.Result, next store.Status, applied bool) {
 	channel := string(n.Channel)
 	telemetry.DeliveryAttemptsTotal.WithLabelValues(channel, res.Outcome.ResultString()).Inc()
+	if !applied {
+		return
+	}
 	switch next {
 	case store.StatusDelivered:
 		telemetry.DeliveredTotal.WithLabelValues(channel).Inc()

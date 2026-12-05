@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 
 	"notification-service/internal/delivery"
 	"notification-service/internal/message"
@@ -23,6 +25,7 @@ type fakeStore struct {
 	claimOK     bool
 	notif       store.Notification
 	completeErr error
+	stale       bool // CompleteAttempt reports that another worker already moved the status on
 	calls       *[]string
 	completed   []completed
 }
@@ -42,15 +45,15 @@ func (f *fakeStore) ClaimAttempt(_ context.Context, id uuid.UUID, attempt int) (
 	return n, true, nil
 }
 
-func (f *fakeStore) CompleteAttempt(_ context.Context, rec store.AttemptRecord, next store.Status) error {
+func (f *fakeStore) CompleteAttempt(_ context.Context, rec store.AttemptRecord, next store.Status) (bool, error) {
 	*f.calls = append(*f.calls, "complete:"+string(next))
 	if f.completeErr != nil {
 		err := f.completeErr
 		f.completeErr = nil // fail once
-		return err
+		return false, err
 	}
 	f.completed = append(f.completed, completed{rec, next})
-	return nil
+	return !f.stale, nil
 }
 
 type fakeDeliverer struct {
@@ -195,6 +198,53 @@ func TestAttemptMetrics_ByResult(t *testing.T) {
 	if testutil.ToFloat64(delivered)-del0 != 1 || testutil.ToFloat64(dead)-dead0 != 1 {
 		t.Fatal("delivered/dead counters did not each grow by 1")
 	}
+}
+
+// Two workers can run the same attempt (a redelivery while the first is still
+// in flight). Both deliver and both record the attempt, but only the first
+// moves the status; the second's guarded UPDATE matches no row. That second
+// completion must not count another delivered notification.
+func TestAttemptMetrics_StaleCompletionNotCountedAsFinal(t *testing.T) {
+	attempts := telemetry.DeliveryAttemptsTotal.WithLabelValues("webhook", "success")
+	delivered := telemetry.DeliveredTotal.WithLabelValues("webhook")
+	dead := telemetry.DeadTotal.WithLabelValues("webhook")
+	a0, del0, dead0 := testutil.ToFloat64(attempts), testutil.ToFloat64(delivered), testutil.ToFloat64(dead)
+	h0 := histogramCount(t, "webhook")
+
+	ok := newHarness(delivery.Result{Outcome: delivery.Success, HTTPStatus: 200})
+	ok.store.stale = true
+	if err := ok.proc.Handle(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	failed := newHarness(delivery.Result{Outcome: delivery.Permanent, Err: errors.New("HTTP 400")})
+	failed.router.next = store.StatusDead
+	failed.store.stale = true
+	if err := failed.proc.Handle(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+
+	if testutil.ToFloat64(attempts)-a0 != 1 {
+		t.Error("the attempt really happened and must still be counted")
+	}
+	if got := testutil.ToFloat64(delivered) - del0; got != 0 {
+		t.Errorf("delivered grew by %v for a stale completion, want 0", got)
+	}
+	if got := testutil.ToFloat64(dead) - dead0; got != 0 {
+		t.Errorf("dead grew by %v for a stale completion, want 0", got)
+	}
+	if histogramCount(t, "webhook") != h0 {
+		t.Error("a stale completion was observed in the end-to-end latency histogram")
+	}
+}
+
+// histogramCount returns how many observations the e2e histogram holds for channel.
+func histogramCount(t *testing.T, channel string) uint64 {
+	t.Helper()
+	m := &dto.Metric{}
+	if err := telemetry.E2EDeliverySeconds.WithLabelValues(channel).(prometheus.Histogram).Write(m); err != nil {
+		t.Fatal(err)
+	}
+	return m.GetHistogram().GetSampleCount()
 }
 
 func TestAttemptMetrics_SkippedMessageNotCounted(t *testing.T) {

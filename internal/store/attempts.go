@@ -56,11 +56,12 @@ type AttemptRecord struct {
 // The status update only applies while the notification is still
 // 'delivering' this same attempt. If another worker already moved it on,
 // the attempt row is still written (the delivery really happened) but the
-// status is left alone.
-func (s *Store) CompleteAttempt(ctx context.Context, rec AttemptRecord, next Status) error {
+// status is left alone, and applied is false: the caller must not count a
+// status change that did not happen.
+func (s *Store) CompleteAttempt(ctx context.Context, rec AttemptRecord, next Status) (applied bool, err error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("complete attempt: begin: %w", err)
+		return false, fmt.Errorf("complete attempt: begin: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
 
@@ -69,17 +70,17 @@ func (s *Store) CompleteAttempt(ctx context.Context, rec AttemptRecord, next Sta
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		rec.NotificationID, rec.Attempt, rec.Result, rec.HTTPStatus, rec.Error, rec.Duration.Milliseconds())
 	if err != nil {
-		return fmt.Errorf("complete attempt: insert: %w", err)
+		return false, fmt.Errorf("complete attempt: insert: %w", err)
 	}
-	_, err = tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE notifications SET status = $3, updated_at = now()
 		WHERE id = $1 AND status = 'delivering' AND attempt_count = $2`,
 		rec.NotificationID, rec.Attempt, next)
 	if err != nil {
-		return fmt.Errorf("complete attempt: update: %w", err)
+		return false, fmt.Errorf("complete attempt: update: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("complete attempt: commit: %w", err)
+		return false, fmt.Errorf("complete attempt: commit: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }

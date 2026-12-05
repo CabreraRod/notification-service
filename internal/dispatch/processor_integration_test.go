@@ -67,10 +67,10 @@ type flakyStore struct {
 	failNextComplete bool
 }
 
-func (f *flakyStore) CompleteAttempt(ctx context.Context, rec store.AttemptRecord, next store.Status) error {
+func (f *flakyStore) CompleteAttempt(ctx context.Context, rec store.AttemptRecord, next store.Status) (bool, error) {
 	if f.failNextComplete {
 		f.failNextComplete = false
-		return errors.New("simulated crash before complete")
+		return false, errors.New("simulated crash before complete")
 	}
 	return f.Store.CompleteAttempt(ctx, rec, next)
 }
