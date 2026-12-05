@@ -171,3 +171,40 @@ func TestE2E_RelayRestart_NoLoss(t *testing.T) {
 		t.Fatalf("receiver saw %d distinct notifications, want %d", st.Unique, total)
 	}
 }
+
+// A receiver that hangs until the webhook timeout must not slow delivery to
+// a healthy one. The hanging notifications spread over the 12 dispatch
+// partitions by id, about 2 per partition. With one record per partition at
+// a time (the old consumer), nearly every partition holds one, and healthy
+// notifications wait behind it for a 5 s timeout. With 8 slots per partition
+// they only wait if one partition gets 9 or more of the 24 hanging ones
+// (probability under 0.1%; with 60 hanging it was about 40%, so the test
+// was flaky).
+func TestE2E_HangingReceiverDoesNotDelayHealthyOne(t *testing.T) {
+	s := StartStack(t, StackConfig{})
+	// Warm up: the consumer groups have joined once this is delivered.
+	s.WaitStatus(post(t, s, "warmup", "mode=ok"), store.StatusDelivered, 60*time.Second)
+
+	const hanging, healthy = 24, 20
+	for i := range hanging {
+		post(t, s, fmt.Sprintf("hang-%d", i), "mode=timeout")
+	}
+	start := time.Now()
+	ids := make([]string, healthy)
+	for i := range ids {
+		ids[i] = post(t, s, fmt.Sprintf("healthy-%d", i), "mode=ok")
+	}
+
+	// Under one webhook timeout (5 s): no healthy notification waited for a
+	// hanging delivery to time out.
+	const budget = 4 * time.Second
+	for _, id := range ids {
+		remaining := time.Until(start.Add(budget))
+		if remaining <= 0 {
+			remaining = time.Millisecond
+		}
+		s.WaitStatus(id, store.StatusDelivered, remaining)
+	}
+	t.Logf("%d healthy notifications delivered %v after the first was posted, behind %d hanging ones",
+		healthy, time.Since(start).Round(time.Millisecond), hanging)
+}
