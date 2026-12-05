@@ -98,13 +98,13 @@ must not lose commits.
   duplicate deliveries out of 8,735.
 - **Ordering.** Notifications are not ordered relative to each other. A retried
   notification can arrive after a newer one.
-- **Isolation between receivers.** Each Kafka partition delivers one record at a
-  time, and notifications are spread across partitions by id, not by receiver. A
-  receiver that hangs holds a partition for the full 5 s timeout on every attempt,
-  and notifications for healthy receivers on that partition wait behind it. With
-  12 dispatch partitions, hanging traffic above roughly 12 / 5 s ≈ 2.4
-  notifications/s slows delivery for everyone. That figure is arithmetic from the
-  configuration, not a measurement.
+- **Isolation between receivers.** Notifications are spread across partitions
+  by id, not by receiver. Each partition delivers up to
+  `WORKER_PARTITION_CONCURRENCY` records at once (default 8), so one receiver
+  that hangs until the 5 s timeout no longer blocks everything behind it. But
+  when hanging records fill all of a partition's slots, healthy notifications
+  on that partition wait. There is no per-receiver circuit breaker. The effect
+  on healthy traffic has not been measured yet.
 - **Surviving a broker failure.** The local stack runs one Redpanda broker
   with replication factor 1 and write caching on (see the durability
   assumptions above). It is a development setup, not a durable one.
@@ -269,11 +269,12 @@ dedicated machine.
   scheduler.
 - **At-least-once, not exactly-once.** Receivers pay for it by deduplicating.
   This is the honest contract for HTTP delivery.
-- **One record at a time per partition.** This keeps the consumer simple and
-  offsets trivially correct, but a slow receiver delays unrelated notifications
-  on the same partition (see "Isolation between receivers" above). The fix is
-  bounded concurrency inside a partition, committing a contiguous-offset
-  watermark, plus a per-host circuit breaker.
+- **Bounded concurrency per partition.** Up to 8 records of a partition run at
+  once; records with the same notification id still run one after another.
+  Records finish out of order, so the committed offset is a watermark: the end
+  of the contiguous run of finished records, never past an unfinished one. That
+  is more code than one record at a time, in exchange for a slow receiver not
+  holding up the rest of its partition. A per-host circuit breaker is still v2.
 
 ## v2 roadmap
 
@@ -283,7 +284,7 @@ Not built, and the v1 design leaves room for each:
 - templates and user preferences
 - more channels (push, SMS)
 - a CDC-based outbox
-- concurrent delivery within a partition, and a per-receiver circuit breaker
+- a per-receiver circuit breaker
 - an admin endpoint to inspect and replay the DLQ
 - SSRF protection for webhook targets
 - per-tenant webhook secrets

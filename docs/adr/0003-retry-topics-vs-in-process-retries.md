@@ -38,10 +38,13 @@ receiver is not hammered.
 
 - Waiting retries are durable messages, visible as consumer lag per tier.
 - A long tier delay never holds up first attempts or a faster tier.
-- Within one topic, a partition delivers one record at a time, so a receiver that
-  hangs (5 s timeout per attempt) delays the other notifications on its partition.
-  This affects first attempts as much as retries. Bounded per-partition
-  concurrency and a per-host circuit breaker are the next step (README, v2).
+- Within one topic, a partition delivers up to `WORKER_PARTITION_CONCURRENCY`
+  records at once (default 8; same notification id: one at a time), committing
+  a contiguous-offset watermark. A receiver that hangs (5 s timeout per
+  attempt) delays the other notifications on its partition only once hanging
+  records fill all its slots. This affects first attempts as much as retries.
+  In a retry tier, a record waiting for its not-before time holds a slot. A
+  per-host circuit breaker is the next step (README, v2).
 - Jitter spreads retries after an outage. Tier delays are coarse by design:
   every message in a tier waits about the same time.
 - Replaying a DLQ message is a deliberate operator action (v2: admin endpoint).
