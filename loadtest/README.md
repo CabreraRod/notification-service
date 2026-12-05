@@ -24,3 +24,30 @@ the server, not k6, is the limit.
 
 Use a new `RUN_ID` for every run. Numbers depend on the machine and on the
 Docker Desktop resource limits, so each results file records both.
+
+## Head-of-line benchmark
+
+Measures what a receiver that hangs does to everyone else's deliveries.
+`loadtest/hol.js` sends two kinds of webhook at fixed rates:
+
+- **healthy**: `HEALTHY_RATE`/s (default 100) to `mode=ok`, answered at once;
+- **hanging**: the given rate to `mode=timeout`, which holds each request for
+  30 s, so the worker gives up at its 5 s timeout and sends it to the retry
+  tiers.
+
+Notifications are spread across partitions by id, not by receiver, so both
+kinds share every partition. The result is the healthy traffic's end-to-end
+latency and throughput (`loadtest/hol_report.sql`).
+
+`loadtest/hol.sh` does one run on a fresh stack: `down -v`, `up --build` under
+the fixed project name `holbench`, one warm-up notification, k6 for `DURATION`
+(default 60s) on the compose network, then it waits until every healthy
+notification is delivered. Files go to `loadtest/results/hol/`, with the host
+CPU load sampled every 5 s while k6 runs (Windows only). To compare two
+commits under the same conditions, check the old one out in a worktree:
+
+```sh
+git worktree add ../ns-before <commit>
+bash loadtest/hol.sh before 5 ../ns-before   # 100/s healthy + 5/s hanging, old code
+bash loadtest/hol.sh after 5                  # same, this checkout
+```

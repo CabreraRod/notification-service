@@ -1,0 +1,288 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /loadtest/hol.js
+        output: -
+
+     scenarios: (100.00%) 2 scenarios, 2000 max VUs, 1m30s max duration (incl. graceful stop):
+              * hanging: 5.00 iterations/s for 1m0s (maxVUs: 50-1000, exec: hanging, gracefulStop: 30s)
+              * healthy: 100.00 iterations/s for 1m0s (maxVUs: 50-1000, exec: healthy, gracefulStop: 30s)
+
+
+running (0m01.0s), 0000/0100 VUs, 102 complete and 0 interrupted iterations
+hanging   [   2% ] 0000/0050 VUs  0m01.0s/1m0s  5.00 iters/s
+healthy   [   2% ] 0000/0050 VUs  0m01.0s/1m0s  100.00 iters/s
+
+running (0m02.0s), 0000/0100 VUs, 207 complete and 0 interrupted iterations
+hanging   [   3% ] 0000/0050 VUs  0m02.0s/1m0s  5.00 iters/s
+healthy   [   3% ] 0000/0050 VUs  0m02.0s/1m0s  100.00 iters/s
+
+running (0m03.0s), 0001/0100 VUs, 311 complete and 0 interrupted iterations
+hanging   [   5% ] 0000/0050 VUs  0m03.0s/1m0s  5.00 iters/s
+healthy   [   5% ] 0001/0050 VUs  0m03.0s/1m0s  100.00 iters/s
+
+running (0m04.0s), 0001/0100 VUs, 416 complete and 0 interrupted iterations
+hanging   [   7% ] 0000/0050 VUs  0m04.0s/1m0s  5.00 iters/s
+healthy   [   7% ] 0001/0050 VUs  0m04.0s/1m0s  100.00 iters/s
+
+running (0m05.0s), 0000/0100 VUs, 522 complete and 0 interrupted iterations
+hanging   [   8% ] 0000/0050 VUs  0m05.0s/1m0s  5.00 iters/s
+healthy   [   8% ] 0000/0050 VUs  0m05.0s/1m0s  100.00 iters/s
+
+running (0m06.0s), 0000/0100 VUs, 627 complete and 0 interrupted iterations
+hanging   [  10% ] 0000/0050 VUs  0m06.0s/1m0s  5.00 iters/s
+healthy   [  10% ] 0000/0050 VUs  0m06.0s/1m0s  100.00 iters/s
+
+running (0m07.0s), 0001/0100 VUs, 731 complete and 0 interrupted iterations
+hanging   [  12% ] 0000/0050 VUs  0m07.0s/1m0s  5.00 iters/s
+healthy   [  12% ] 0001/0050 VUs  0m07.0s/1m0s  100.00 iters/s
+
+running (0m08.0s), 0001/0100 VUs, 836 complete and 0 interrupted iterations
+hanging   [  13% ] 0000/0050 VUs  0m08.0s/1m0s  5.00 iters/s
+healthy   [  13% ] 0001/0050 VUs  0m08.0s/1m0s  100.00 iters/s
+
+running (0m09.0s), 0000/0100 VUs, 942 complete and 0 interrupted iterations
+hanging   [  15% ] 0000/0050 VUs  0m09.0s/1m0s  5.00 iters/s
+healthy   [  15% ] 0000/0050 VUs  0m09.0s/1m0s  100.00 iters/s
+
+running (0m10.0s), 0001/0100 VUs, 1046 complete and 0 interrupted iterations
+hanging   [  17% ] 0000/0050 VUs  0m10.0s/1m0s  5.00 iters/s
+healthy   [  17% ] 0001/0050 VUs  0m10.0s/1m0s  100.00 iters/s
+
+running (0m11.0s), 0000/0100 VUs, 1152 complete and 0 interrupted iterations
+hanging   [  18% ] 0000/0050 VUs  0m11.0s/1m0s  5.00 iters/s
+healthy   [  18% ] 0000/0050 VUs  0m11.0s/1m0s  100.00 iters/s
+
+running (0m12.0s), 0000/0100 VUs, 1257 complete and 0 interrupted iterations
+hanging   [  20% ] 0000/0050 VUs  0m12.0s/1m0s  5.00 iters/s
+healthy   [  20% ] 0000/0050 VUs  0m12.0s/1m0s  100.00 iters/s
+
+running (0m13.0s), 0000/0100 VUs, 1362 complete and 0 interrupted iterations
+hanging   [  22% ] 0000/0050 VUs  0m13.0s/1m0s  5.00 iters/s
+healthy   [  22% ] 0000/0050 VUs  0m13.0s/1m0s  100.00 iters/s
+
+running (0m14.0s), 0001/0100 VUs, 1466 complete and 0 interrupted iterations
+hanging   [  23% ] 0000/0050 VUs  0m14.0s/1m0s  5.00 iters/s
+healthy   [  23% ] 0001/0050 VUs  0m14.0s/1m0s  100.00 iters/s
+
+running (0m15.0s), 0001/0100 VUs, 1571 complete and 0 interrupted iterations
+hanging   [  25% ] 0000/0050 VUs  0m15.0s/1m0s  5.00 iters/s
+healthy   [  25% ] 0001/0050 VUs  0m15.0s/1m0s  100.00 iters/s
+
+running (0m16.0s), 0000/0100 VUs, 1677 complete and 0 interrupted iterations
+hanging   [  27% ] 0000/0050 VUs  0m16.0s/1m0s  5.00 iters/s
+healthy   [  27% ] 0000/0050 VUs  0m16.0s/1m0s  100.00 iters/s
+
+running (0m17.0s), 0000/0100 VUs, 1782 complete and 0 interrupted iterations
+hanging   [  28% ] 0000/0050 VUs  0m17.0s/1m0s  5.00 iters/s
+healthy   [  28% ] 0000/0050 VUs  0m17.0s/1m0s  100.00 iters/s
+
+running (0m18.0s), 0001/0100 VUs, 1886 complete and 0 interrupted iterations
+hanging   [  30% ] 0000/0050 VUs  0m18.0s/1m0s  5.00 iters/s
+healthy   [  30% ] 0001/0050 VUs  0m18.0s/1m0s  100.00 iters/s
+
+running (0m19.0s), 0000/0100 VUs, 1992 complete and 0 interrupted iterations
+hanging   [  32% ] 0000/0050 VUs  0m19.0s/1m0s  5.00 iters/s
+healthy   [  32% ] 0000/0050 VUs  0m19.0s/1m0s  100.00 iters/s
+
+running (0m20.0s), 0000/0100 VUs, 2097 complete and 0 interrupted iterations
+hanging   [  33% ] 0000/0050 VUs  0m20.0s/1m0s  5.00 iters/s
+healthy   [  33% ] 0000/0050 VUs  0m20.0s/1m0s  100.00 iters/s
+
+running (0m21.0s), 0000/0100 VUs, 2202 complete and 0 interrupted iterations
+hanging   [  35% ] 0000/0050 VUs  0m21.0s/1m0s  5.00 iters/s
+healthy   [  35% ] 0000/0050 VUs  0m21.0s/1m0s  100.00 iters/s
+
+running (0m22.0s), 0001/0100 VUs, 2306 complete and 0 interrupted iterations
+hanging   [  37% ] 0000/0050 VUs  0m22.0s/1m0s  5.00 iters/s
+healthy   [  37% ] 0001/0050 VUs  0m22.0s/1m0s  100.00 iters/s
+
+running (0m23.0s), 0001/0100 VUs, 2411 complete and 0 interrupted iterations
+hanging   [  38% ] 0000/0050 VUs  0m23.0s/1m0s  5.00 iters/s
+healthy   [  38% ] 0001/0050 VUs  0m23.0s/1m0s  100.00 iters/s
+
+running (0m24.0s), 0000/0100 VUs, 2517 complete and 0 interrupted iterations
+hanging   [  40% ] 0000/0050 VUs  0m24.0s/1m0s  5.00 iters/s
+healthy   [  40% ] 0000/0050 VUs  0m24.0s/1m0s  100.00 iters/s
+
+running (0m25.0s), 0001/0100 VUs, 2621 complete and 0 interrupted iterations
+hanging   [  42% ] 0000/0050 VUs  0m25.0s/1m0s  5.00 iters/s
+healthy   [  42% ] 0001/0050 VUs  0m25.0s/1m0s  100.00 iters/s
+
+running (0m26.0s), 0001/0100 VUs, 2726 complete and 0 interrupted iterations
+hanging   [  43% ] 0000/0050 VUs  0m26.0s/1m0s  5.00 iters/s
+healthy   [  43% ] 0001/0050 VUs  0m26.0s/1m0s  100.00 iters/s
+
+running (0m27.0s), 0001/0100 VUs, 2831 complete and 0 interrupted iterations
+hanging   [  45% ] 0000/0050 VUs  0m27.0s/1m0s  5.00 iters/s
+healthy   [  45% ] 0000/0050 VUs  0m27.0s/1m0s  100.00 iters/s
+
+running (0m28.0s), 0000/0100 VUs, 2937 complete and 0 interrupted iterations
+hanging   [  47% ] 0000/0050 VUs  0m28.0s/1m0s  5.00 iters/s
+healthy   [  47% ] 0000/0050 VUs  0m28.0s/1m0s  100.00 iters/s
+
+running (0m29.0s), 0000/0100 VUs, 3042 complete and 0 interrupted iterations
+hanging   [  48% ] 0000/0050 VUs  0m29.0s/1m0s  5.00 iters/s
+healthy   [  48% ] 0000/0050 VUs  0m29.0s/1m0s  100.00 iters/s
+
+running (0m30.0s), 0002/0100 VUs, 3145 complete and 0 interrupted iterations
+hanging   [  50% ] 0000/0050 VUs  0m30.0s/1m0s  5.00 iters/s
+healthy   [  50% ] 0002/0050 VUs  0m30.0s/1m0s  100.00 iters/s
+
+running (0m31.0s), 0001/0100 VUs, 3251 complete and 0 interrupted iterations
+hanging   [  52% ] 0000/0050 VUs  0m31.0s/1m0s  5.00 iters/s
+healthy   [  52% ] 0001/0050 VUs  0m31.0s/1m0s  100.00 iters/s
+
+running (0m32.0s), 0001/0100 VUs, 3356 complete and 0 interrupted iterations
+hanging   [  53% ] 0000/0050 VUs  0m32.0s/1m0s  5.00 iters/s
+healthy   [  53% ] 0001/0050 VUs  0m32.0s/1m0s  100.00 iters/s
+
+running (0m33.0s), 0001/0100 VUs, 3461 complete and 0 interrupted iterations
+hanging   [  55% ] 0000/0050 VUs  0m33.0s/1m0s  5.00 iters/s
+healthy   [  55% ] 0001/0050 VUs  0m33.0s/1m0s  100.00 iters/s
+
+running (0m34.0s), 0001/0100 VUs, 3566 complete and 0 interrupted iterations
+hanging   [  57% ] 0000/0050 VUs  0m34.0s/1m0s  5.00 iters/s
+healthy   [  57% ] 0001/0050 VUs  0m34.0s/1m0s  100.00 iters/s
+
+running (0m35.0s), 0001/0100 VUs, 3671 complete and 0 interrupted iterations
+hanging   [  58% ] 0000/0050 VUs  0m35.0s/1m0s  5.00 iters/s
+healthy   [  58% ] 0001/0050 VUs  0m35.0s/1m0s  100.00 iters/s
+
+running (0m36.0s), 0000/0100 VUs, 3777 complete and 0 interrupted iterations
+hanging   [  60% ] 0000/0050 VUs  0m36.0s/1m0s  5.00 iters/s
+healthy   [  60% ] 0000/0050 VUs  0m36.0s/1m0s  100.00 iters/s
+
+running (0m37.0s), 0000/0100 VUs, 3882 complete and 0 interrupted iterations
+hanging   [  62% ] 0000/0050 VUs  0m37.0s/1m0s  5.00 iters/s
+healthy   [  62% ] 0000/0050 VUs  0m37.0s/1m0s  100.00 iters/s
+
+running (0m38.0s), 0000/0100 VUs, 3987 complete and 0 interrupted iterations
+hanging   [  63% ] 0000/0050 VUs  0m38.0s/1m0s  5.00 iters/s
+healthy   [  63% ] 0000/0050 VUs  0m38.0s/1m0s  100.00 iters/s
+
+running (0m39.0s), 0000/0100 VUs, 4092 complete and 0 interrupted iterations
+hanging   [  65% ] 0000/0050 VUs  0m39.0s/1m0s  5.00 iters/s
+healthy   [  65% ] 0000/0050 VUs  0m39.0s/1m0s  100.00 iters/s
+
+running (0m40.0s), 0001/0100 VUs, 4196 complete and 0 interrupted iterations
+hanging   [  67% ] 0000/0050 VUs  0m40.0s/1m0s  5.00 iters/s
+healthy   [  67% ] 0001/0050 VUs  0m40.0s/1m0s  100.00 iters/s
+
+running (0m41.0s), 0001/0100 VUs, 4301 complete and 0 interrupted iterations
+hanging   [  68% ] 0000/0050 VUs  0m41.0s/1m0s  5.00 iters/s
+healthy   [  68% ] 0001/0050 VUs  0m41.0s/1m0s  100.00 iters/s
+
+running (0m42.0s), 0001/0100 VUs, 4406 complete and 0 interrupted iterations
+hanging   [  70% ] 0000/0050 VUs  0m42.0s/1m0s  5.00 iters/s
+healthy   [  70% ] 0001/0050 VUs  0m42.0s/1m0s  100.00 iters/s
+
+running (0m43.0s), 0001/0100 VUs, 4511 complete and 0 interrupted iterations
+hanging   [  72% ] 0000/0050 VUs  0m43.0s/1m0s  5.00 iters/s
+healthy   [  72% ] 0001/0050 VUs  0m43.0s/1m0s  100.00 iters/s
+
+running (0m44.0s), 0001/0100 VUs, 4616 complete and 0 interrupted iterations
+hanging   [  73% ] 0000/0050 VUs  0m44.0s/1m0s  5.00 iters/s
+healthy   [  73% ] 0001/0050 VUs  0m44.0s/1m0s  100.00 iters/s
+
+running (0m45.0s), 0001/0100 VUs, 4721 complete and 0 interrupted iterations
+hanging   [  75% ] 0000/0050 VUs  0m45.0s/1m0s  5.00 iters/s
+healthy   [  75% ] 0001/0050 VUs  0m45.0s/1m0s  100.00 iters/s
+
+running (0m46.0s), 0001/0100 VUs, 4826 complete and 0 interrupted iterations
+hanging   [  77% ] 0000/0050 VUs  0m46.0s/1m0s  5.00 iters/s
+healthy   [  77% ] 0001/0050 VUs  0m46.0s/1m0s  100.00 iters/s
+
+running (0m47.0s), 0000/0100 VUs, 4932 complete and 0 interrupted iterations
+hanging   [  78% ] 0000/0050 VUs  0m47.0s/1m0s  5.00 iters/s
+healthy   [  78% ] 0000/0050 VUs  0m47.0s/1m0s  100.00 iters/s
+
+running (0m48.0s), 0000/0100 VUs, 5037 complete and 0 interrupted iterations
+hanging   [  80% ] 0000/0050 VUs  0m48.0s/1m0s  5.00 iters/s
+healthy   [  80% ] 0000/0050 VUs  0m48.0s/1m0s  100.00 iters/s
+
+running (0m49.0s), 0001/0100 VUs, 5141 complete and 0 interrupted iterations
+hanging   [  82% ] 0000/0050 VUs  0m49.0s/1m0s  5.00 iters/s
+healthy   [  82% ] 0001/0050 VUs  0m49.0s/1m0s  100.00 iters/s
+
+running (0m50.0s), 0000/0100 VUs, 5247 complete and 0 interrupted iterations
+hanging   [  83% ] 0000/0050 VUs  0m50.0s/1m0s  5.00 iters/s
+healthy   [  83% ] 0000/0050 VUs  0m50.0s/1m0s  100.00 iters/s
+
+running (0m51.0s), 0000/0100 VUs, 5352 complete and 0 interrupted iterations
+hanging   [  85% ] 0000/0050 VUs  0m51.0s/1m0s  5.00 iters/s
+healthy   [  85% ] 0000/0050 VUs  0m51.0s/1m0s  100.00 iters/s
+
+running (0m52.0s), 0001/0100 VUs, 5456 complete and 0 interrupted iterations
+hanging   [  87% ] 0000/0050 VUs  0m52.0s/1m0s  5.00 iters/s
+healthy   [  87% ] 0001/0050 VUs  0m52.0s/1m0s  100.00 iters/s
+
+running (0m53.0s), 0001/0100 VUs, 5561 complete and 0 interrupted iterations
+hanging   [  88% ] 0000/0050 VUs  0m53.0s/1m0s  5.00 iters/s
+healthy   [  88% ] 0001/0050 VUs  0m53.0s/1m0s  100.00 iters/s
+
+running (0m54.0s), 0006/0100 VUs, 5661 complete and 0 interrupted iterations
+hanging   [  90% ] 0000/0050 VUs  0m54.0s/1m0s  5.00 iters/s
+healthy   [  90% ] 0006/0050 VUs  0m54.0s/1m0s  100.00 iters/s
+
+running (0m55.0s), 0000/0100 VUs, 5772 complete and 0 interrupted iterations
+hanging   [  92% ] 0000/0050 VUs  0m55.0s/1m0s  5.00 iters/s
+healthy   [  92% ] 0000/0050 VUs  0m55.0s/1m0s  100.00 iters/s
+
+running (0m56.0s), 0000/0100 VUs, 5877 complete and 0 interrupted iterations
+hanging   [  93% ] 0000/0050 VUs  0m56.0s/1m0s  5.00 iters/s
+healthy   [  93% ] 0000/0050 VUs  0m56.0s/1m0s  100.00 iters/s
+
+running (0m57.0s), 0001/0100 VUs, 5981 complete and 0 interrupted iterations
+hanging   [  95% ] 0000/0050 VUs  0m57.0s/1m0s  5.00 iters/s
+healthy   [  95% ] 0001/0050 VUs  0m57.0s/1m0s  100.00 iters/s
+
+running (0m58.0s), 0001/0100 VUs, 6086 complete and 0 interrupted iterations
+hanging   [  97% ] 0000/0050 VUs  0m58.0s/1m0s  5.00 iters/s
+healthy   [  97% ] 0001/0050 VUs  0m58.0s/1m0s  100.00 iters/s
+
+running (0m59.0s), 0001/0100 VUs, 6191 complete and 0 interrupted iterations
+hanging   [  98% ] 0000/0050 VUs  0m59.0s/1m0s  5.00 iters/s
+healthy   [  98% ] 0001/0050 VUs  0m59.0s/1m0s  100.00 iters/s
+
+running (1m00.0s), 0001/0100 VUs, 6296 complete and 0 interrupted iterations
+hanging   [ 100% ] 0000/0050 VUs  1m00.0s/1m0s  5.00 iters/s
+healthy   [ 100% ] 0001/0050 VUs  1m00.0s/1m0s  100.00 iters/s
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 6301    104.999374/s
+    checks_succeeded...: 100.00% 6301 out of 6301
+    checks_failed......: 0.00%   0 out of 6301
+
+    ✓ status is 202
+
+    HTTP
+    http_req_duration..............: avg=6.25ms p(50)=5.4ms  p(95)=10.94ms p(99)=15.97ms max=70.63ms
+      { expected_response:true }...: avg=6.25ms p(50)=5.4ms  p(95)=10.94ms p(99)=15.97ms max=70.63ms
+    http_req_failed................: 0.00%  0 out of 6301
+    http_reqs......................: 6301   104.999374/s
+
+    EXECUTION
+    iteration_duration.............: avg=6.68ms p(50)=5.79ms p(95)=11.66ms p(99)=17.07ms max=71.3ms 
+    iterations.....................: 6301   104.999374/s
+    vus............................: 1      min=0         max=6  
+    vus_max........................: 100    min=100       max=100
+
+    NETWORK
+    data_received..................: 1.1 MB 19 kB/s
+    data_sent......................: 2.4 MB 39 kB/s
+
+
+
+
+running (1m00.0s), 0000/0100 VUs, 6301 complete and 0 interrupted iterations
+hanging ✓ [ 100% ] 0000/0050 VUs  1m0s  5.00 iters/s
+healthy ✓ [ 100% ] 0000/0050 VUs  1m0s  100.00 iters/s

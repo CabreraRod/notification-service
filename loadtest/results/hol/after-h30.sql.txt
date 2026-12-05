@@ -1,0 +1,14 @@
+run_id=after-h30-1796443121 commit=65acc6f healthy_rate=100 hang_rate=30 duration=60s
+healthy traffic fully delivered 53s after the load stopped
+== status by kind
+  kind   |   status   | count 
+---------+------------+-------
+ hanging | delivering |    46
+ hanging | retrying   |  1755
+ healthy | delivered  |  6001
+
+== healthy traffic: accepted -> delivered
+ delivered | e2e_p50_ms | e2e_p95_ms | e2e_p99_ms | e2e_max_ms | delivered_per_sec | within_1s_pct 
+-----------+------------+------------+------------+------------+-------------------+---------------
+      6001 |    16543.3 |    35096.1 |    44477.2 |    52035.9 |              53.6 |           6.0
+
