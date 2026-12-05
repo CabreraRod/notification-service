@@ -61,7 +61,7 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
 
 | Guarantee | How | Evidence |
 |---|---|---|
-| No accepted notification was lost in any failure mode tested, under the durability assumptions below | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,894 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
+| No accepted notification was lost in any failure mode tested, under the durability assumptions below | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,986 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
 | Retrying a POST is safe | `Idempotency-Key` is unique. The same body returns the original (`200`, `Idempotent-Replayed: true`); a different body returns `422`. Concurrent duplicates resolve to one row. | `TestCreate_ConcurrentSameKey` (20 concurrent requests → 1 row), `TestCreate_SameKeyDifferentHash_Conflict` |
 | Duplicate Kafka messages don't cause duplicate attempts | Each message names its attempt number. A conditional `UPDATE` claims it only if that attempt is the next one. | `TestE2E_DuplicateDispatch_NoDoubleDelivery`, `TestDuplicateDispatchWhileRetrying_NoSecondChain` |
 | Receivers can dedupe and authenticate | `X-Notification-Id` is the same on every retry. `X-Signature` is an HMAC-SHA256 over `timestamp.body`, and `X-Timestamp` lets receivers reject old requests. Emails carry a stable `Message-ID`. | `TestSign_KnownVector` (vector computed with `openssl`), `TestVerify_*`, `TestSender_SendsSignedRequest` |
@@ -93,9 +93,10 @@ must not lose commits.
 - **Exactly-once delivery to receivers.** If a receiver processes a request but
   the response is lost (timeout, crash, network split), the sender cannot know
   whether it arrived. Sending again risks a duplicate; giving up risks a loss.
-  This service sends again. Receivers must dedupe on `X-Notification-Id`. In the
-  chaos run, where workers were killed and restarted, the receiver got 2
-  duplicate deliveries out of 8,735.
+  This service sends again. Receivers must dedupe on `X-Notification-Id`. In
+  chaos runs, where workers are killed and restarted, the receiver got 2
+  duplicate deliveries out of 8,735 in one run and none out of 8,812 in the
+  latest.
 - **Ordering.** Notifications are not ordered relative to each other. A retried
   notification can arrive after a newer one.
 - **Isolation between receivers.** Notifications are spread across partitions
@@ -103,8 +104,11 @@ must not lose commits.
   `WORKER_PARTITION_CONCURRENCY` records at once (default 8), so one receiver
   that hangs until the 5 s timeout no longer blocks everything behind it. But
   when hanging records fill all of a partition's slots, healthy notifications
-  on that partition wait. There is no per-receiver circuit breaker. The effect
-  on healthy traffic has not been measured yet.
+  on that partition wait: with 12 partitions, 8 slots and the 5 s timeout, that
+  starts at about 19 hanging notifications/s (12 × 8 / 5). Measured with 100
+  healthy/s: 5 hanging/s leaves healthy delivery unaffected (p99 134 ms), but
+  30 hanging/s pushes the healthy median to 16.5 s (see "Measured"). There is
+  no per-receiver circuit breaker.
 - **Surviving a broker failure.** The local stack runs one Redpanda broker
   with replication factor 1 and write caching on (see the durability
   assumptions above). It is a development setup, not a durable one.
@@ -214,7 +218,7 @@ Windows 11), with Docker Desktop on WSL2 limited to 12 CPUs and 16.4 GB. Every
 service ran on that one machine, as one instance each.
 
 **Chaos run** ([report](chaos/last-run.json), [how](chaos/README.md)). It sent 3
-minutes of load at 50 notifications/s (9,000 scheduled, 8,942 sent) while it:
+minutes of load at 50 notifications/s (9,000 scheduled, 9,000 sent) while it:
 - killed the worker (SIGKILL) twice,
 - stopped the worker gracefully (SIGTERM, like a deploy) once,
 - killed the relay,
@@ -223,13 +227,14 @@ minutes of load at 50 notifications/s (9,000 scheduled, 8,942 sent) while it:
 
 | Accepted | Lost | Delivered | Dead (all expected) | Receiver duplicates | Rejected |
 |---|---|---|---|---|---|
-| 8,894 | **0** | 8,735 | 159 | 2 | 48 |
+| 8,986 | **0** | 8,812 | 174 | 0 | 14 |
 
-- **Every accepted notification was terminal** 50 s after the load stopped.
-- **All 48 rejected requests got an HTTP 500**, between t+1m10s and t+1m11s,
-  just after the Postgres restart at t+1m08s. They were never accepted.
-- **The 2 duplicates are the at-least-once trade-off** at work. The run doesn't
-  record which fault caused them.
+- **Every accepted notification was terminal** 27 s after the load stopped.
+- **All 14 rejected requests got an HTTP 500**, between t+1m9s and t+1m13s,
+  just after the Postgres restart at t+1m8s. They were never accepted.
+- **No duplicates this time.** The previous run, before per-partition
+  concurrency, had 2 out of 8,735. Duplicates remain possible (at-least-once);
+  whether a run sees any depends on where the kills land.
 
 **Load test** (k6, 2 minutes per rate). [Results, method and raw outputs](loadtest/results/2026-12-04.md).
 The laptop was shared with other desktop applications while it ran, so latencies
@@ -251,6 +256,22 @@ What held in every run:
 - **The API saturates below 800 req/s.** At a target of 800/s, raising k6's
   concurrency from 500 to 2,000 VUs lowered accepted throughput from 483/s to
   381/s, so the server was the limit, not the load generator.
+
+**Head-of-line benchmark** ([results, method and raw outputs](loadtest/results/2026-12-05-head-of-line.md)).
+100 healthy webhooks/s plus webhooks to a receiver that hangs past the 5 s
+timeout, for 60 s, on a fresh stack. It compares the consumer before
+per-partition concurrency (one record at a time per partition, commit
+`0d5b4ed`) with the current one (8 at a time). The healthy traffic's
+end-to-end latency:
+
+| Hanging/s | Before: p50 / p99 | After: p50 / p99 | Healthy backlog gone after the load |
+|---|---|---|---|
+| 0 | 63 ms / 133 ms | 51 ms / 131 ms | at once, both |
+| 5 | 43.3 s / 110.2 s | 54 ms / 134 ms | 149 s before, 1 s after |
+| 30 | 391.9 s / 771.2 s | 16.5 s / 44.5 s | 842 s before, 53 s after |
+
+5/s is above the old limit (12 partitions / 5 s ≈ 2.4/s) and below the new one
+(≈ 19/s); 30/s is above both. One run per cell on the same shared laptop.
 
 Not measured: more workers or partitions, a receiver with real latency, or a
 dedicated machine.
@@ -274,7 +295,9 @@ dedicated machine.
   Records finish out of order, so the committed offset is a watermark: the end
   of the contiguous run of finished records, never past an unfinished one. That
   is more code than one record at a time, in exchange for a slow receiver not
-  holding up the rest of its partition. A per-host circuit breaker is still v2.
+  holding up the rest of its partition: with 5 hanging notifications/s, the
+  healthy median went from 43 s to 54 ms. A per-host circuit breaker is still
+  v2.
 
 ## v2 roadmap
 
@@ -304,7 +327,7 @@ Testcontainers fail with "failed to create Docker provider"; `-p 2` avoided it h
 |---|---|---|
 | Unit | `internal/...` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics |
 | Integration | `internal/store`, `internal/outbox`, `internal/dispatch`, `internal/kafka`, `internal/delivery/email` | real Postgres, Redpanda and Mailpit: idempotency races, SKIP LOCKED, crash scenarios, consumer commit and resume, consumer lag |
-| End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, email, one trace across services |
+| End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, a hanging receiver not delaying healthy ones, email, one trace across services |
 
 CI (`.github/workflows/ci.yml`) runs lint, unit and integration tests with `-race`,
 and builds the images on every push and pull request.

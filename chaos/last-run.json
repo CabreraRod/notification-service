@@ -1,21 +1,21 @@
 {
-  "accepted": 8894,
-  "delivered": 8735,
-  "dead": 159,
+  "accepted": 8986,
+  "delivered": 8812,
+  "dead": 174,
   "lost": 0,
   "unexpected": 0,
-  "started_at": "2026-12-04T21:11:57.7108453Z",
+  "started_at": "2026-12-05T04:14:23.0152719Z",
   "load_duration": "3m0s",
   "rate_per_second": 50,
   "requests_scheduled": 9000,
-  "requests_sent": 8942,
+  "requests_sent": 9000,
   "rejected": {
-    "count": 48,
+    "count": 14,
     "by_cause": {
-      "status 500": 48
+      "status 500": 14
     },
-    "first_at": "1m10s",
-    "last_at": "1m11s"
+    "first_at": "1m9s",
+    "last_at": "1m13s"
   },
   "faults": [
     "t+18s kill worker",
@@ -25,10 +25,10 @@
     "t+1m59s restart redpanda",
     "t+2m24s kill worker"
   ],
-  "seconds_to_drain_after_load": 49.7954023,
-  "receiver_acknowledged": 8737,
-  "receiver_unique": 8735,
-  "receiver_duplicates": 2,
+  "seconds_to_drain_after_load": 27.2877002,
+  "receiver_acknowledged": 8812,
+  "receiver_unique": 8812,
+  "receiver_duplicates": 0,
   "host": {
     "docker_resources": "12 cpus, 16421363712 bytes",
     "hardware": "Intel Core i7-1365U (10 cores / 12 threads), 31.3 GB RAM, Windows 11 Pro, Docker Desktop (WSL2)",

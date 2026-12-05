@@ -42,7 +42,13 @@ receiver is not hammered.
   records at once (default 8; same notification id: one at a time), committing
   a contiguous-offset watermark. A receiver that hangs (5 s timeout per
   attempt) delays the other notifications on its partition only once hanging
-  records fill all its slots. This affects first attempts as much as retries.
+  records fill all its slots: about 19 hanging notifications/s across 12
+  partitions (12 × 8 / 5 s), against about 2.4/s when each partition handled
+  one record at a time. Measured with 100 healthy notifications/s
+  (`loadtest/results/2026-12-05-head-of-line.md`): at 5 hanging/s the healthy
+  median went from 43.3 s (one at a time) to 54 ms; at 30 hanging/s, above
+  both limits, from 391.9 s to 16.5 s. This affects first attempts as much as
+  retries.
   In a retry tier, a record waiting for its not-before time holds a slot. A
   per-host circuit breaker is the next step (README, v2).
 - Jitter spreads retries after an outage. Tier delays are coarse by design:
@@ -54,3 +60,7 @@ receiver is not hammered.
 - `TestNext_*` (`internal/retry`), `TestClassify` (webhook and email)
 - `TestRoute_*`, `TestWaitUntilDue_*` (`internal/dispatch`)
 - `TestE2E_RetryThenSuccess`, `TestE2E_AlwaysFailing_EndsInDLQ`, `TestE2E_Permanent400_DeadAfterOne` (`test/e2e`)
+- Per-partition concurrency: `TestWatermark_MarksOnlyContiguousPrefix`, `TestPauser_CountsOverlappingPauses`,
+  `TestConsumer_SlowRecordDoesNotDelayFastRecordOnSamePartition`, `TestConsumer_WatermarkNeverCommitsPastUnfinishedOffset`
+  (`internal/dispatch`), `TestE2E_HangingReceiverDoesNotDelayHealthyOne` (`test/e2e`; fails on the one-at-a-time consumer)
+- `loadtest/hol.sh` and `loadtest/results/2026-12-05-head-of-line.md`: healthy-traffic latency with a hanging receiver, before and after
