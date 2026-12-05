@@ -3,6 +3,11 @@
 Checks the main guarantee: **no accepted notification is lost** while the
 processes and dependencies around it crash.
 
+Scope: the worker and relay are killed with SIGKILL (and the worker stopped with
+SIGTERM); Postgres and Redpanda are **restarted cleanly**, not killed. A broker
+crash with acked-but-unflushed records (Redpanda write caching, RF=1 locally) is
+not exercised. See the durability assumptions in the top-level README.
+
 ```sh
 docker compose up -d --build
 go run ./chaos -duration 3m -rate 50 -hardware "<CPU model, RAM>"

@@ -82,7 +82,7 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	producer, err := kafka.NewClient(kafka.SplitBrokers(brokers))
+	producer, err := kafka.NewProducer(kafka.SplitBrokers(brokers))
 	if err != nil {
 		return err
 	}

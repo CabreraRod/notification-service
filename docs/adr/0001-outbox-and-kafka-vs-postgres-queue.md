@@ -29,7 +29,12 @@ the broker ack, and only then sets `published_at`. Workers consume Kafka.
 ## Consequences
 
 - No accepted notification is lost because of a crash between "saved" and
-  "queued": they are the same commit.
+  "queued": they are the same commit. This assumes a Postgres commit is
+  durable (`synchronous_commit=on`, the default) and that a broker ack is
+  durable (`acks=all` on a topic whose replicas fsync, or enough of them).
+  The local compose stack meets the first but not the second: one Redpanda
+  broker, replication factor 1, write caching on. See the README's durability
+  assumptions.
 - The relay publishes **at least once**. A crash after the broker ack but
   before the `UPDATE` commits republishes the batch. Consumers must be
   idempotent (ADR-0002).

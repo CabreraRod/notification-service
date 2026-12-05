@@ -14,8 +14,8 @@ type Publisher struct {
 	cl *kgo.Client
 }
 
-// NewPublisher wraps cl. The client's default acks setting is all ISR acks
-// (acks=all), which is what makes "acked" mean "durable".
+// NewPublisher wraps cl, which should come from NewProducer (acks=all,
+// idempotent writes).
 func NewPublisher(cl *kgo.Client) *Publisher { return &Publisher{cl: cl} }
 
 // Publish produces recs and blocks until every one is acknowledged.

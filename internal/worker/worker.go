@@ -46,7 +46,7 @@ const GroupDispatch = "notification-worker-dispatch"
 // Run consumes until ctx is cancelled.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	// One producer client: creates topics and publishes retry/DLQ messages.
-	producer, err := kafka.NewClient(cfg.Brokers)
+	producer, err := kafka.NewProducer(cfg.Brokers)
 	if err != nil {
 		return err
 	}

@@ -8,8 +8,10 @@
 Exactly-once delivery to an external HTTP endpoint is impossible: if the
 receiver processed a request but the response was lost (timeout, crash,
 network split), the sender cannot know, and must either retry (possible
-duplicate) or give up (possible loss). We choose to never lose, so we must
-make duplicates harmless.
+duplicate) or give up (possible loss). We choose to retry rather than give
+up, so we must make duplicates harmless. (Retrying protects against losses in
+the service; it does not make up for a store that drops acked data. The
+durability assumptions are in the README.)
 
 ## Decision
 

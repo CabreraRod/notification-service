@@ -89,7 +89,7 @@ func StartStack(t *testing.T, cfg StackConfig) *Stack {
 	done := make(chan struct{}, 1)
 	t.Cleanup(func() { cancel(); <-done })
 
-	producer, err := kafka.NewClient(brokers)
+	producer, err := kafka.NewProducer(brokers)
 	if err != nil {
 		t.Fatal(err)
 	}

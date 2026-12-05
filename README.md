@@ -61,11 +61,32 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
 
 | Guarantee | How | Evidence |
 |---|---|---|
-| An accepted notification is never lost | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,894 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
+| No accepted notification was lost in any failure mode tested, under the durability assumptions below | The notification and its outbox row commit together. The relay marks a row published only after the broker ack. Offsets are committed only after processing. A failure is published to its retry tier or DLQ before the status changes. | Chaos run: 8,894 accepted under 6 injected faults, **0 lost** ([report](chaos/last-run.json)). `TestE2E_RelayRestart_NoLoss`, `TestCrashAfterClaim_RedeliveryCompletes`, `TestCrashAfterRetryPublish_BeforeComplete`. |
 | Retrying a POST is safe | `Idempotency-Key` is unique. The same body returns the original (`200`, `Idempotent-Replayed: true`); a different body returns `422`. Concurrent duplicates resolve to one row. | `TestCreate_ConcurrentSameKey` (20 concurrent requests → 1 row), `TestCreate_SameKeyDifferentHash_Conflict` |
 | Duplicate Kafka messages don't cause duplicate attempts | Each message names its attempt number. A conditional `UPDATE` claims it only if that attempt is the next one. | `TestE2E_DuplicateDispatch_NoDoubleDelivery`, `TestDuplicateDispatchWhileRetrying_NoSecondChain` |
 | Receivers can dedupe and authenticate | `X-Notification-Id` is the same on every retry. `X-Signature` is an HMAC-SHA256 over `timestamp.body`, and `X-Timestamp` lets receivers reject old requests. Emails carry a stable `Message-ID`. | `TestSign_KnownVector` (vector computed with `openssl`), `TestVerify_*`, `TestSender_SendsSignedRequest` |
 | Failures are classified, retried with backoff, then dead-lettered | Webhook 5xx, 408, 429, timeouts and connection errors are retried, as are SMTP 4xx. Other 3xx/4xx and SMTP 5xx are permanent. Retries go through tiers at 10s, 1m and 10m with ±20% jitter, so 4 attempts at most. The DLQ message carries the error. | `TestClassify` (webhook, email), `TestE2E_RetryThenSuccess`, `TestE2E_AlwaysFailing_EndsInDLQ`, `TestE2E_Permanent400_DeadAfterOne` |
+
+### Durability assumptions
+
+The guarantee above is only as strong as the two stores under it. "Acked" and
+"committed" must mean "survives a crash":
+
+| Layer | Setting | Local compose stack |
+|---|---|---|
+| Postgres | `synchronous_commit=on`, `fsync=on` | Yes: Postgres defaults, checked with `pg_settings`. A commit returns after its WAL is flushed to disk. |
+| Producers (relay, worker) | `acks=all`, idempotent writes | Yes: set explicitly in `kafka.NewProducer`, checked by `TestNewProducer_DurabilitySettings`. |
+| Kafka replication | replication factor ≥ 3, `min.insync.replicas` ≥ 2 | **No.** One Redpanda broker, every topic at RF=1. Losing that broker's disk loses whatever is in Kafka. |
+| Kafka fsync before ack | write caching off | **No.** `--mode=dev-container` turns on Redpanda write caching: a record is acked when it is in memory and flushed within 100 ms (`flush.ms`) or 256 KiB (`flush.bytes`). A broker crash inside that window can lose acked records. |
+
+What was actually tested: the chaos run kills the worker and the relay with
+SIGKILL, stops the worker with SIGTERM, and **restarts** Postgres and Redpanda
+cleanly. It has not killed Redpanda or Postgres with SIGKILL, pulled power, or
+lost a disk. So "0 lost" holds for process crashes of the service and clean
+restarts of its dependencies, on this single-node stack. A production setup
+needs RF=3, `min.insync.replicas=2` and write caching off (or accepting its
+window), plus Postgres with a synchronous standby if losing the primary's disk
+must not lose commits.
 
 ### Not guaranteed
 
@@ -84,6 +105,9 @@ Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notificati
   12 dispatch partitions, hanging traffic above roughly 12 / 5 s ≈ 2.4
   notifications/s slows delivery for everyone. That figure is arithmetic from the
   configuration, not a measurement.
+- **Surviving a broker failure.** The local stack runs one Redpanda broker
+  with replication factor 1 and write caching on (see the durability
+  assumptions above). It is a development setup, not a durable one.
 - **Inbox delivery for email.** "Delivered" means the SMTP server accepted the
   message. Bounces are not tracked.
 - **Safe webhook targets.** Recipients can be any `http(s)` URL, including

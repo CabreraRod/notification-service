@@ -27,3 +27,19 @@ func NewClient(brokers []string, opts ...kgo.Opt) (*kgo.Client, error) {
 	}
 	return cl, nil
 }
+
+// NewProducer returns a client for producing, with the settings the no-loss
+// argument depends on made explicit rather than left to library defaults:
+//
+//   - acks=all: the broker acknowledges a record only once every in-sync
+//     replica has it. The relay marks an outbox row published, and the worker
+//     changes a notification's status, only after that ack.
+//   - Idempotent writes (franz-go's default, kept on): a produce retried after
+//     a lost response is not written twice.
+//
+// What "has it" means is the broker's business: with Redpanda's write caching
+// on (as in the local compose stack), a replica acknowledges before its fsync.
+// See the README's durability assumptions.
+func NewProducer(brokers []string, opts ...kgo.Opt) (*kgo.Client, error) {
+	return NewClient(brokers, append([]kgo.Opt{kgo.RequiredAcks(kgo.AllISRAcks())}, opts...)...)
+}

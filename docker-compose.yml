@@ -21,7 +21,9 @@ services:
       retries: 30
 
   # Single-node Kafka-compatible broker. Containers use redpanda:9092;
-  # the host uses localhost:19092.
+  # the host uses localhost:19092. Development durability only: one broker,
+  # replication factor 1, and dev-container mode turns on write caching (acks
+  # before fsync). See "Durability assumptions" in the README.
   redpanda:
     image: redpandadata/redpanda:v25.3.4
     command:
