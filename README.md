@@ -116,6 +116,23 @@ startup.
 | Mailpit inbox | http://localhost:8025 |
 | Fake webhook receiver | http://localhost:8090 (`/stats`, `/reset`) |
 
+**Every credential in this repository is a development placeholder.** None of them
+is used anywhere else, and none protects anything outside your local stack:
+
+| Credential | Value | Where |
+|---|---|---|
+| API key | `dev-api-key` | `docker-compose.yml`, `.env.example`, examples below, `loadtest/script.js` |
+| Webhook signing secret | `dev-webhook-secret` | `docker-compose.yml`, `.env.example` |
+| Postgres user / password | `notif` / `notif` | `docker-compose.yml`, `.env.example` |
+| Grafana admin | `admin` / `admin` (Grafana's own default) | not set in this repository |
+| Integration tests | `e2e-api-key`, `e2e-webhook-secret` | `test/e2e/harness.go` |
+
+The binaries have no built-in fallback: `API_KEY`, `WEBHOOK_SECRET` and
+`DATABASE_URL` are required, and a binary refuses to start without them. To run
+anywhere but your own machine, supply your own values through the environment.
+The compose ports are published on the host, so don't run this stack as is on a
+machine reachable from a network you don't trust.
+
 ```sh
 # Submit a webhook notification: 202 the first time; 200 + Idempotent-Replayed: true
 # if you repeat it; 422 if you reuse the key with a different body.
