@@ -14,7 +14,6 @@ import (
 
 	"notification-service/internal/config"
 	"notification-service/internal/dispatch"
-	"notification-service/internal/kafka"
 	"notification-service/internal/telemetry"
 	"notification-service/internal/worker"
 )
@@ -29,39 +28,65 @@ func main() {
 	}
 }
 
+// workerConfig is everything the worker reads from the environment.
+type workerConfig struct {
+	DSN                  string
+	Brokers              []string
+	WebhookSecret        string
+	RetryDelays          []time.Duration
+	PartitionConcurrency int
+	SMTPAddr             string // empty: email channel disabled
+	MailFrom             string
+	MetricsAddr          string
+}
+
+// loadConfig reads and checks the environment. Any bad value stops startup
+// with an error that names the variable.
+func loadConfig() (workerConfig, error) {
+	var (
+		c   workerConfig
+		err error
+	)
+	if c.DSN, err = config.PostgresURL("DATABASE_URL"); err != nil {
+		return c, err
+	}
+	if c.Brokers, err = config.HostPorts("KAFKA_BROKERS"); err != nil {
+		return c, err
+	}
+	if c.WebhookSecret, err = config.Required("WEBHOOK_SECRET"); err != nil {
+		return c, err
+	}
+	if c.RetryDelays, err = config.PositiveDurations("RETRY_DELAYS", defaultRetryDelays); err != nil {
+		return c, err
+	}
+	if c.PartitionConcurrency, err = config.PositiveInt("WORKER_PARTITION_CONCURRENCY", dispatch.DefaultPartitionConcurrency); err != nil {
+		return c, err
+	}
+	if c.SMTPAddr, err = config.HostPort("SMTP_ADDR", ""); err != nil {
+		return c, err
+	}
+	if c.MailFrom, err = config.EmailAddress("MAIL_FROM", "noreply@notification-service.local"); err != nil {
+		return c, err
+	}
+	if c.MetricsAddr, err = config.ListenAddr("METRICS_ADDR", ":9102"); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
 func run(logger *slog.Logger) error {
-	dsn, err := config.Required("DATABASE_URL")
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	brokers, err := config.Required("KAFKA_BROKERS")
-	if err != nil {
-		return err
-	}
-	secret, err := config.Required("WEBHOOK_SECRET")
-	if err != nil {
-		return err
-	}
-	retryDelays, err := config.Durations("RETRY_DELAYS", defaultRetryDelays)
-	if err != nil {
-		return err
-	}
-	concurrency, err := config.Int("WORKER_PARTITION_CONCURRENCY", dispatch.DefaultPartitionConcurrency)
-	if err != nil {
-		return err
-	}
-	if concurrency < 1 {
-		return fmt.Errorf("config: WORKER_PARTITION_CONCURRENCY=%d must be at least 1", concurrency)
-	}
-	smtpAddr := config.String("SMTP_ADDR", "")
-	if smtpAddr == "" {
+	if cfg.SMTPAddr == "" {
 		logger.Warn("SMTP_ADDR is not set: the email channel is disabled and email notifications will be dead-lettered")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	go telemetry.ServeMetrics(ctx, config.String("METRICS_ADDR", ":9102"), logger)
+	go telemetry.ServeMetrics(ctx, cfg.MetricsAddr, logger)
 
 	shutdownTracing, err := telemetry.SetupTracing(ctx, "worker")
 	if err != nil {
@@ -74,20 +99,19 @@ func run(logger *slog.Logger) error {
 		_ = shutdownTracing(flushCtx)
 	}()
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := pgxpool.New(ctx, cfg.DSN)
 	if err != nil {
 		return fmt.Errorf("connect postgres: %w", err)
 	}
 	defer pool.Close()
 
 	return worker.Run(ctx, worker.Config{
-		Pool:          pool,
-		Brokers:       kafka.SplitBrokers(brokers),
-		WebhookSecret: []byte(secret),
-		RetryDelays:   retryDelays,
-		SMTPAddr:      smtpAddr,
-		MailFrom:      config.String("MAIL_FROM", "noreply@notification-service.local"),
-
-		PartitionConcurrency: concurrency,
+		Pool:                 pool,
+		Brokers:              cfg.Brokers,
+		WebhookSecret:        []byte(cfg.WebhookSecret),
+		RetryDelays:          cfg.RetryDelays,
+		SMTPAddr:             cfg.SMTPAddr,
+		MailFrom:             cfg.MailFrom,
+		PartitionConcurrency: cfg.PartitionConcurrency,
 	}, logger)
 }

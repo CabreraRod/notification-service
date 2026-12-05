@@ -2,22 +2,10 @@ package kafka
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
-
-// SplitBrokers parses a comma-separated KAFKA_BROKERS value.
-func SplitBrokers(s string) []string {
-	var out []string
-	for _, b := range strings.Split(s, ",") {
-		if b = strings.TrimSpace(b); b != "" {
-			out = append(out, b)
-		}
-	}
-	return out
-}
 
 // NewClient returns a franz-go client for brokers plus any extra options
 // (producer or consumer-group settings).

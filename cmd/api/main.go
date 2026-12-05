@@ -26,24 +26,47 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "GET /healthz on the local server and exit 0 if healthy (for Docker)")
 	flag.Parse()
 
-	addr := config.String("HTTP_ADDR", ":8080")
 	if *healthcheck {
-		os.Exit(probe(addr))
+		// Only the address matters here: the probe runs inside the container
+		// next to a server that already validated its own config.
+		os.Exit(probe(config.String("HTTP_ADDR", ":8080")))
 	}
 
 	logger := telemetry.NewLogger("api")
-	if err := run(addr, logger); err != nil {
+	if err := run(logger); err != nil {
 		logger.Error("api stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(addr string, logger *slog.Logger) error {
-	dsn, err := config.Required("DATABASE_URL")
-	if err != nil {
-		return err
+// apiConfig is everything the API reads from the environment.
+type apiConfig struct {
+	Addr   string
+	DSN    string
+	APIKey string
+}
+
+// loadConfig reads and checks the environment. Any bad value stops startup
+// with an error that names the variable.
+func loadConfig() (apiConfig, error) {
+	var (
+		c   apiConfig
+		err error
+	)
+	if c.Addr, err = config.ListenAddr("HTTP_ADDR", ":8080"); err != nil {
+		return c, err
 	}
-	apiKey, err := config.Required("API_KEY")
+	if c.DSN, err = config.PostgresURL("DATABASE_URL"); err != nil {
+		return c, err
+	}
+	if c.APIKey, err = config.Required("API_KEY"); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
@@ -62,15 +85,15 @@ func run(addr string, logger *slog.Logger) error {
 		_ = shutdownTracing(flushCtx)
 	}()
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := pgxpool.New(ctx, cfg.DSN)
 	if err != nil {
 		return fmt.Errorf("connect postgres: %w", err)
 	}
 	defer pool.Close()
 
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           api.NewServer(store.New(pool), apiKey, logger),
+		Addr:              cfg.Addr,
+		Handler:           api.NewServer(store.New(pool), cfg.APIKey, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -79,7 +102,7 @@ func run(addr string, logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", addr)
+		logger.Info("listening", "addr", cfg.Addr)
 		errCh <- srv.ListenAndServe()
 	}()
 
