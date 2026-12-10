@@ -302,3 +302,16 @@ func TestRun_InterruptPrintsStateSoFar(t *testing.T) {
 		}
 	}
 }
+
+// The full-screen menu needs a terminal; without one notifyctl says so
+// rather than drawing into a pipe, and no command still prints the usage.
+func TestRun_UINeedsATerminal(t *testing.T) {
+	code, out, errOut := notifyctl(t, nil, "ui")
+	if code != cli.ExitUsage || out != "" || !strings.Contains(errOut, "needs a terminal") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, _, errOut = notifyctl(t, nil)
+	if code != cli.ExitUsage || !strings.Contains(errOut, "notifyctl ui") {
+		t.Fatalf("no command: exit %d, stderr %q", code, errOut)
+	}
+}

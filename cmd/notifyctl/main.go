@@ -28,7 +28,10 @@ const usage = `notifyctl: try the notification service by hand.
 
 Usage: notifyctl [global flags] <command> [flags]
 
+In a terminal, notifyctl with no command opens a full-screen menu (also: notifyctl ui).
+
 Commands:
+  ui            full-screen menu: send, follow, burst, metrics, receiver
   send          submit one notification
   status <id>   show a notification and its attempts
   follow <id>   print each change until it is delivered or dead
@@ -162,6 +165,7 @@ func commands() map[string]command {
 		"metrics":  cmdMetrics,
 		"receiver": cmdReceiver,
 		"health":   cmdHealth,
+		"ui":       cmdUI,
 	}
 }
 
@@ -186,6 +190,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	e.g.apply()
 	rest := fs.Args()
 	if len(rest) == 0 {
+		if interactive(stdout) {
+			return cmdUI(ctx, e, nil)
+		}
 		fmt.Fprint(stderr, usage)
 		return cli.ExitUsage
 	}

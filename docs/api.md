@@ -274,6 +274,25 @@ go run ./cmd/notifyctl send --mode fail_first --follow
 # or: go build -o notifyctl ./cmd/notifyctl
 ```
 
+With no command, in a terminal, `notifyctl` opens a full-screen menu (also
+`notifyctl ui`). It takes the same global flags and environment variables:
+
+| Key | |
+|---|---|
+| ↑/↓ or 1–6, Enter | pick a section and open it |
+| Esc | back to the menu; stops watching (the notification carries on) or waiting for a burst |
+| q (in the menu), Ctrl+C | quit |
+
+The sections are: **Send a webhook** (choose the fake-receiver mode, then it is
+followed until `delivered` or `dead`), **Send an email** (To, Subject, Body;
+Tab moves between them), **Look up a notification** (starts with the last one
+sent), **Burst** (how many, ←/→ for the mode, a progress bar, then the same
+verdict as `burst`), **Metrics** (as `metrics`, refreshed every 5 s; r refreshes
+now) and **Fake receiver** (as `receiver stats`; r resets the counters). The
+header shows whether the API, the fake receiver and Prometheus answer; the
+footer shows the totals. Without a terminal (a pipe, a script), `notifyctl ui`
+exits 2: use the commands there.
+
 ### Configuration
 
 Flags go before or after the command name. A flag beats its environment

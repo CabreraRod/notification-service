@@ -51,7 +51,7 @@ flowchart LR
 | `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. If Kafka is down, a batch fails after 30 s and rolls back instead of holding its transaction open. Several can run side by side. |
 | `cmd/worker` | Consumes dispatch and retry topics. Claims each attempt idempotently, delivers it, and routes failures. |
 | `cmd/fakereceiver` | Webhook target with failure modes, used by the tests, the chaos run and the load test. |
-| `cmd/notifyctl` | CLI for trying the stack by hand: send, follow, burst, metrics ([docs](docs/api.md#notifyctl)). |
+| `cmd/notifyctl` | CLI for trying the stack by hand: send, follow, burst, metrics, or all of it from a full-screen menu ([docs](docs/api.md#notifyctl)). |
 
 Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notification-service-design.md),
 [ADR-0001 outbox + Kafka](docs/adr/0001-outbox-and-kafka-vs-postgres-queue.md),
@@ -202,6 +202,35 @@ Every endpoint, header, status code and error is in the
 retries, send a burst and check none got lost, read the metrics. It runs inside
 the compose network, so Docker is still all you need. Every flag and command is
 in the [notifyctl reference](docs/api.md#notifyctl).
+
+**Prefer a menu?** Run `notifyctl` with no command in a terminal and it opens a
+full-screen menu: pick a section with ↑/↓ or its number, Enter to open it, Esc
+to go back, q to quit. Each section is one of the steps below: send a webhook in
+any fake-receiver mode and watch it retry, send an email, look up the last
+notification, run a burst with a progress bar, read the metrics, check or reset
+the fake receiver. The stack's health and its counters stay at the top and
+bottom, refreshed every 5 s.
+
+```sh
+docker compose run --rm notifyctl   # or, with Go: go run ./cmd/notifyctl
+```
+
+```
+ notifyctl   ● API http://localhost:8080   ● receiver   ● Prometheus
+╭──────────────────────────────╮╭─────────────────────────────────────────────────────────╮
+│ ▸ 1  Send a webhook          ││ Send a webhook                                          │
+│   2  Send an email           ││ Pick how the fake receiver answers, then watch the      │
+│   3  Look up a notification  ││ notification through its retries.                       │
+│   4  Burst                   ││                                                         │
+│   5  Metrics                 ││   15:17:40  accepted                                    │
+│   6  Fake receiver           ││   15:17:41  retrying    #1 retryable_error 500  23ms    │
+│                              ││   15:17:51  delivered   #2 success         200   2ms    │
+╰──────────────────────────────╯╰─────────────────────────────────────────────────────────╯
+ accepted 116  ·  delivered 115  ·  dead 1  ·  consumer lag 0  ·  p50 183ms  p99 27.8s
+ enter again · esc back to menu · ctrl+c quit
+```
+
+The steps below do the same with commands, which is what you want in scripts.
 
 **1. Start the stack** and wait until every service is healthy:
 
@@ -499,6 +528,7 @@ and builds the images on every push and pull request.
 cmd/{api,relay,worker,fakereceiver,notifyctl}   binaries
 internal/api            HTTP handlers, validation, auth
 internal/cli            notifyctl's clients (API, fake receiver, Prometheus), follow and burst
+internal/tui            notifyctl's full-screen menu, on the same clients
 internal/store          Postgres access: create (idempotent), claim, complete
 internal/outbox         outbox enqueue, relay, lag collector
 internal/kafka          topics, publisher, consumer lag
