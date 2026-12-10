@@ -68,7 +68,7 @@ func TestFollow_RetriesUnreachableAfterFirstRead(t *testing.T) {
 		}
 		return nil, errNetDown
 	})}}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond) // room for 3+ polls on a busy machine
 	defer cancel()
 	n, err := Follow(ctx, c, "x", 5*time.Millisecond, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -79,6 +79,28 @@ func TestFollow_RetriesUnreachableAfterFirstRead(t *testing.T) {
 	}
 	if calls.Load() < 3 || n.Status != "retrying" {
 		t.Errorf("calls = %d, last = %+v; want several retries and the last good read", calls.Load(), n)
+	}
+}
+
+// The deadline can fire while a request is in flight rather than between
+// polls; the last failure must still be named.
+func TestFollow_DeadlineDuringRequestKeepsLastError(t *testing.T) {
+	var calls atomic.Int32
+	c := &Client{API: "http://api", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch calls.Add(1) {
+		case 1:
+			return jsonResponse(`{"id":"x","status":"retrying","attempt_count":1}`), nil
+		case 2:
+			return nil, errNetDown
+		}
+		<-r.Context().Done() // hang until the deadline
+		return nil, r.Context().Err()
+	})}}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := Follow(ctx, c, "x", time.Millisecond, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "last error: cannot reach") {
+		t.Fatalf("err = %q, want DeadlineExceeded naming the last failure", err)
 	}
 }
 

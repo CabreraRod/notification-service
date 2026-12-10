@@ -21,6 +21,13 @@ func Follow(ctx context.Context, c *Client, id string, interval time.Duration, o
 	var last Notification
 	var lastUnreachable error
 	seen := false
+	// stopped is what to return once ctx ends, between polls or mid-request.
+	stopped := func() (Notification, error) {
+		if lastUnreachable != nil {
+			return last, fmt.Errorf("%w (last error: %w)", ctx.Err(), lastUnreachable)
+		}
+		return last, ctx.Err()
+	}
 	for {
 		n, err := c.Get(ctx, id)
 		var unreachable *UnreachableError
@@ -42,16 +49,13 @@ func Follow(ctx context.Context, c *Client, id string, interval time.Duration, o
 			lastUnreachable = err // try again on the next tick
 		default:
 			if ctx.Err() != nil {
-				return last, ctx.Err()
+				return stopped()
 			}
 			return last, err
 		}
 		select {
 		case <-ctx.Done():
-			if lastUnreachable != nil {
-				return last, fmt.Errorf("%w (last error: %w)", ctx.Err(), lastUnreachable)
-			}
-			return last, ctx.Err()
+			return stopped()
 		case <-time.After(interval):
 		}
 	}
