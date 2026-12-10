@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Printer writes results for people (Color, aligned lines) or for scripts
+// (JSON: stdout carries only JSON; messages go to Err).
+type Printer struct {
+	Out, Err io.Writer
+	Color    bool
+	JSON     bool
+}
+
+const (
+	ansiReset  = "\x1b[0m"
+	ansiBold   = "\x1b[1m"
+	ansiRed    = "\x1b[31m"
+	ansiGreen  = "\x1b[32m"
+	ansiYellow = "\x1b[33m"
+	ansiDim    = "\x1b[2m"
+)
+
+func (p *Printer) paint(code, s string) string {
+	if !p.Color {
+		return s
+	}
+	return code + s + ansiReset
+}
+
+// status colours a status word: green delivered, red dead, yellow the rest.
+func (p *Printer) status(s string) string {
+	switch s {
+	case "delivered":
+		return p.paint(ansiGreen, s)
+	case "dead":
+		return p.paint(ansiRed, s)
+	}
+	return p.paint(ansiYellow, s)
+}
+
+func (p *Printer) httpCode(code int) string {
+	s := "HTTP " + strconv.Itoa(code)
+	if code >= 400 {
+		return p.paint(ansiRed+ansiBold, s)
+	}
+	return p.paint(ansiBold, s)
+}
+
+func (p *Printer) json(v any) {
+	enc := json.NewEncoder(p.Out)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
+// Errorf prints a message for a person on Err.
+func (p *Printer) Errorf(format string, args ...any) {
+	fmt.Fprintf(p.Err, "%s %s\n", p.paint(ansiRed, "error:"), fmt.Sprintf(format, args...))
+}
+
+// Infof prints a note for a person: on Out normally, on Err with JSON.
+func (p *Printer) Infof(format string, args ...any) {
+	w := p.Out
+	if p.JSON {
+		w = p.Err
+	}
+	fmt.Fprintf(w, format+"\n", args...)
+}
+
+// Send prints the API's answer to a submit.
+func (p *Printer) Send(r SendResult) {
+	if p.JSON {
+		p.json(r)
+		return
+	}
+	var b strings.Builder
+	b.WriteString(p.httpCode(r.HTTPStatus))
+	if r.Replayed {
+		b.WriteString("  " + p.paint(ansiYellow, "replayed"))
+	}
+	if r.HTTPStatus < 300 {
+		fmt.Fprintf(&b, "  key %s  id %s  status %s", r.Key, r.ID, p.status(r.Status))
+	} else {
+		b.WriteString("  ")
+		if r.Field != "" {
+			b.WriteString(r.Field + ": ")
+		}
+		b.WriteString(p.paint(ansiRed, r.Error))
+		fmt.Fprintf(&b, "  key %s", r.Key)
+	}
+	fmt.Fprintln(p.Out, b.String())
+}
+
+// Notification prints a notification and every attempt.
+func (p *Printer) Notification(n Notification) {
+	if p.JSON {
+		p.json(n)
+		return
+	}
+	fmt.Fprintf(p.Out, "%s  %s  %s → %s\n", n.ID, p.status(n.Status), n.Channel, n.Recipient)
+	fmt.Fprintf(p.Out, "  %s\n", p.paint(ansiDim, "created "+n.CreatedAt.Local().Format(time.DateTime)+
+		", updated "+n.UpdatedAt.Local().Format(time.DateTime)))
+	if len(n.Attempts) == 0 {
+		fmt.Fprintln(p.Out, "  no attempts yet")
+	}
+	for _, a := range n.Attempts {
+		fmt.Fprintf(p.Out, "  %s\n", p.attempt(a))
+	}
+}
+
+// attempt formats one attempt: "#2 success 200 9ms 21:04:22 [error]".
+func (p *Printer) attempt(a Attempt) string {
+	code := "-"
+	if a.HTTPStatus != nil {
+		code = strconv.Itoa(*a.HTTPStatus)
+	}
+	// Pad before painting: escape codes would throw off the widths.
+	result := fmt.Sprintf("%-15s", a.Result) // success, retryable_error, permanent_error
+	if a.Result == "success" {
+		result = p.paint(ansiGreen, result)
+	} else {
+		result = p.paint(ansiRed, result)
+	}
+	s := fmt.Sprintf("#%d %s %-4s %5dms  %s", a.Attempt, result, code, a.DurationMS,
+		a.CreatedAt.Local().Format(time.TimeOnly))
+	if a.Error != nil && *a.Error != "" {
+		s += "  " + p.paint(ansiDim, *a.Error)
+	}
+	return s
+}
+
+// Health prints the API's health endpoints.
+func (p *Printer) Health(h Health) {
+	if p.JSON {
+		p.json(h)
+		return
+	}
+	mark := func(code int) string {
+		if code == 200 {
+			return p.paint(ansiGreen, strconv.Itoa(code))
+		}
+		return p.paint(ansiRed, strconv.Itoa(code))
+	}
+	fmt.Fprintf(p.Out, "healthz %s  readyz %s\n", mark(h.Healthz), mark(h.Readyz))
+}
