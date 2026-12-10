@@ -348,9 +348,9 @@ Testcontainers fail with "failed to create Docker provider"; `-p 2` avoided it h
 
 | Kind | Where | What it covers |
 |---|---|---|
-| Unit | `internal/...` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics |
+| Unit | `internal/...`, `cmd/notifyctl` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics; notifyctl's clients, follow and burst, flags and exit codes |
 | Integration | `internal/store`, `internal/outbox`, `internal/dispatch`, `internal/kafka`, `internal/delivery/email` | real Postgres, Redpanda and Mailpit: idempotency races, SKIP LOCKED, crash scenarios, consumer commit and resume, consumer lag |
-| End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, a hanging receiver not delaying healthy ones, email, one trace across services |
+| End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, a hanging receiver not delaying healthy ones, email, one trace across services, and the same pipeline driven through notifyctl's client |
 
 CI (`.github/workflows/ci.yml`) runs lint, unit and integration tests with `-race`,
 and builds the images on every push and pull request.
