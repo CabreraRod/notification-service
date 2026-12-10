@@ -33,6 +33,9 @@ Commands:
   status <id>   show a notification and its attempts
   follow <id>   print each change until it is delivered or dead
   burst <n>     send n at once and wait until each is delivered or dead
+  metrics       counters, consumer lag and latency from Prometheus
+  receiver stats|reset
+                what the fake receiver acknowledged, or clear it
   health        check the API's /healthz and /readyz
 
 Global flags (also accepted after the command):
@@ -140,11 +143,13 @@ type command func(ctx context.Context, e *env, args []string) int
 
 func commands() map[string]command {
 	return map[string]command{
-		"send":   cmdSend,
-		"status": cmdStatus,
-		"follow": cmdFollow,
-		"burst":  cmdBurst,
-		"health": cmdHealth,
+		"send":     cmdSend,
+		"status":   cmdStatus,
+		"follow":   cmdFollow,
+		"burst":    cmdBurst,
+		"metrics":  cmdMetrics,
+		"receiver": cmdReceiver,
+		"health":   cmdHealth,
 	}
 }
 

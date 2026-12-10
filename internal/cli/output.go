@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"notification-service/internal/fakereceiver"
 )
 
 // Printer writes results for people (Color, aligned lines) or for scripts
@@ -181,6 +184,53 @@ func (p *Printer) BurstSummary(r BurstResult, expectDead, ok bool) {
 	default:
 		fmt.Fprintln(p.Out, p.paint(ansiRed+ansiBold, "not as expected: "+want))
 	}
+}
+
+// Metrics prints a snapshot of the service's counters.
+func (p *Printer) Metrics(m Metrics) {
+	if p.JSON {
+		p.json(m)
+		return
+	}
+	channels := []string{"webhook", "email"}
+	fmt.Fprintf(p.Out, "%-10s %10s %10s %10s\n", "", "accepted", "delivered", "dead")
+	var ta, td, tx float64
+	for _, ch := range channels {
+		a, d, x := m.Accepted[ch], m.Delivered[ch], m.Dead[ch]
+		ta, td, tx = ta+a, td+d, tx+x
+		fmt.Fprintf(p.Out, "%-10s %10s %10s %10s\n", ch, count(a), count(d), count(x))
+	}
+	fmt.Fprintf(p.Out, "%-10s %10s %10s %10s\n\n", "total", count(ta), count(td), count(tx))
+
+	fmt.Fprintf(p.Out, "attempts   success %s  retryable_error %s  permanent_error %s\n",
+		count(m.Attempts["success"]), count(m.Attempts["retryable_error"]), count(m.Attempts["permanent_error"]))
+	fmt.Fprintf(p.Out, "consumer lag  %s\n", count(m.ConsumerLag))
+	fmt.Fprintf(p.Out, "end to end (last 5 min)  p50 %s  p99 %s\n", seconds(m.E2EP50), seconds(m.E2EP99))
+	fmt.Fprintln(p.Out, p.paint(ansiDim, "totals since each service started; they reset on restart · queried "+
+		m.QueriedAt.Format(time.TimeOnly)+" · Prometheus scrapes every 5s"))
+}
+
+func count(f float64) string { return strconv.FormatFloat(f, 'f', 0, 64) }
+
+// seconds formats a latency; NaN (no data) shows as a dash.
+func seconds(s float64) string {
+	if math.IsNaN(s) || math.IsInf(s, 0) {
+		return "—"
+	}
+	return time.Duration(s * float64(time.Second)).Round(time.Millisecond).String()
+}
+
+// ReceiverStats prints the fake receiver's counters.
+func (p *Printer) ReceiverStats(st fakereceiver.Stats) {
+	if p.JSON {
+		p.json(st)
+		return
+	}
+	dup := strconv.Itoa(st.Duplicates)
+	if st.Duplicates > 0 {
+		dup = p.paint(ansiYellow, dup)
+	}
+	fmt.Fprintf(p.Out, "received %d  unique %d  duplicates %s\n", st.Received, st.Unique, dup)
 }
 
 // Health prints the API's health endpoints.
