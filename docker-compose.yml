@@ -183,6 +183,20 @@ services:
       api:
         condition: service_started # shares the image api builds
 
+  # CLI for trying the stack by hand (see docs/api.md):
+  #   docker compose run --rm notifyctl send --mode fail_first --follow
+  notifyctl:
+    image: notification-service:dev
+    profiles: ["tools"]
+    entrypoint: ["/app/notifyctl"]
+    environment:
+      NOTIFYCTL_API: http://api:8080
+      NOTIFYCTL_RECEIVER: http://fakereceiver:8090
+      NOTIFYCTL_PROMETHEUS: http://prometheus:9090
+    depends_on:
+      api:
+        condition: service_healthy
+
   # Load generator; only runs on demand (see loadtest/README.md):
   #   docker compose --profile loadtest run --rm -e RUN_ID=r1 k6 run /loadtest/script.js
   k6:

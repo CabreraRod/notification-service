@@ -51,6 +51,7 @@ flowchart LR
 | `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. If Kafka is down, a batch fails after 30 s and rolls back instead of holding its transaction open. Several can run side by side. |
 | `cmd/worker` | Consumes dispatch and retry topics. Claims each attempt idempotently, delivers it, and routes failures. |
 | `cmd/fakereceiver` | Webhook target with failure modes, used by the tests, the chaos run and the load test. |
+| `cmd/notifyctl` | CLI for trying the stack by hand: send, follow, burst, metrics ([docs](docs/api.md#notifyctl)). |
 
 Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notification-service-design.md),
 [ADR-0001 outbox + Kafka](docs/adr/0001-outbox-and-kafka-vs-postgres-queue.md),
@@ -191,6 +192,26 @@ To see the failure paths, point a webhook at the fake receiver with a mode:
 Then follow it in Jaeger: one trace shows the API request, the relay's publish,
 each attempt and each outbound HTTP call. Logs are JSON with `trace_id` and
 `notification_id`.
+
+Every endpoint, header, status code and error is in the
+[API reference](docs/api.md).
+
+### Try it with notifyctl
+
+`notifyctl` wraps the same requests: send, follow a notification through its
+retries, send a burst and check none got lost, read the metrics. It runs from
+the compose network, so Docker is still all you need
+([all commands](docs/api.md#notifyctl)):
+
+```sh
+docker compose run --rm notifyctl send --mode fail_first --follow   # 500, retry after ~10s, delivered
+docker compose run --rm notifyctl burst 200                         # 200 sent, 200 delivered
+docker compose run --rm notifyctl metrics                           # counters, lag, end-to-end p50/p99
+docker compose run --rm notifyctl receiver stats                    # what the receiver got, duplicates
+```
+
+Exit codes make it usable in scripts: 0 ok, 1 rejected or `dead`, 2 usage
+error, 3 unreachable or timed out; `--json` prints only JSON.
 
 ## Verifying a webhook
 
@@ -337,8 +358,9 @@ and builds the images on every push and pull request.
 ## Layout
 
 ```
-cmd/{api,relay,worker,fakereceiver}   binaries
+cmd/{api,relay,worker,fakereceiver,notifyctl}   binaries
 internal/api            HTTP handlers, validation, auth
+internal/cli            notifyctl's clients (API, fake receiver, Prometheus), follow and burst
 internal/store          Postgres access: create (idempotent), claim, complete
 internal/outbox         outbox enqueue, relay, lag collector
 internal/kafka          topics, publisher, consumer lag
