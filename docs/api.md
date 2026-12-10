@@ -330,7 +330,8 @@ notifyctl send --channel email --to user@example.com   # then open Mailpit, http
 **`follow <id>`**: a line each time the status or attempt count changes, until
 `delivered` or `dead`, then the full view. `--interval` (1s), `--timeout`
 (15m: the `500` and `timeout` modes take about 11 min to end `dead`). If the
-API is briefly unreachable, as during a restart, it keeps trying.
+API cannot be reached on the first try, it stops at once (exit 3); if it goes
+away later, as during a restart, it keeps trying until `--timeout`.
 
 **`burst <n>`**: send n webhooks at once (`--concurrency`, default 20), then
 wait until each is `delivered` or `dead` and compare with what the mode
