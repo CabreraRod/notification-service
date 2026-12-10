@@ -147,6 +147,42 @@ func (p *Printer) FollowLine(n Notification) {
 	fmt.Fprintln(p.Out, line)
 }
 
+// BurstProgress prints one progress line of a burst (nothing in JSON mode).
+func (p *Printer) BurstProgress(r BurstResult) {
+	if p.JSON {
+		return
+	}
+	fmt.Fprintf(p.Out, "  %s  delivered %s/%d  dead %s  in flight %d\n", time.Now().Format(time.TimeOnly),
+		p.paint(ansiGreen, strconv.Itoa(r.Delivered)), r.Accepted, p.paint(ansiRed, strconv.Itoa(r.Dead)), r.InFlight)
+}
+
+// BurstSummary prints the final counts and whether they match what the mode
+// predicts. Notifications still in flight are reported as such, not as lost:
+// the wait ended, the pipeline may still finish them.
+func (p *Printer) BurstSummary(r BurstResult, expectDead, ok bool) {
+	if p.JSON {
+		p.json(struct {
+			BurstResult
+			ExpectDead bool `json:"expect_dead"`
+			OK         bool `json:"ok"`
+		}{r, expectDead, ok})
+		return
+	}
+	fmt.Fprintf(p.Out, "\n%s\n", r)
+	want := "all delivered"
+	if expectDead {
+		want = "all dead"
+	}
+	switch {
+	case ok:
+		fmt.Fprintln(p.Out, p.paint(ansiGreen+ansiBold, "as expected: "+want))
+	case r.InFlight > 0:
+		fmt.Fprintln(p.Out, p.paint(ansiYellow+ansiBold, fmt.Sprintf("%d not finished when the wait ended (expected %s)", r.InFlight, want)))
+	default:
+		fmt.Fprintln(p.Out, p.paint(ansiRed+ansiBold, "not as expected: "+want))
+	}
+}
+
 // Health prints the API's health endpoints.
 func (p *Printer) Health(h Health) {
 	if p.JSON {

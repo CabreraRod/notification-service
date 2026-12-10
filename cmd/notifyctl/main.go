@@ -32,6 +32,7 @@ Commands:
   send          submit one notification
   status <id>   show a notification and its attempts
   follow <id>   print each change until it is delivered or dead
+  burst <n>     send n at once and wait until each is delivered or dead
   health        check the API's /healthz and /readyz
 
 Global flags (also accepted after the command):
@@ -142,6 +143,7 @@ func commands() map[string]command {
 		"send":   cmdSend,
 		"status": cmdStatus,
 		"follow": cmdFollow,
+		"burst":  cmdBurst,
 		"health": cmdHealth,
 	}
 }
