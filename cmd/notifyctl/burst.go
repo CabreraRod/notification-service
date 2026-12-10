@@ -55,9 +55,12 @@ func cmdBurst(ctx context.Context, e *env, args []string) int {
 		return cli.ExitUnreachable
 	case err != nil:
 		return e.fail(err)
-	case r.Accepted == 0 && r.Rejected > 0:
-		// Nothing got in: most likely the API is down or the key is wrong.
-		e.out.Errorf("no notification was accepted; check \"notifyctl health\" and the API key")
+	case r.Accepted == 0 && r.FirstErr != nil:
+		// Nothing got in: say why (API down, wrong key, ...) and exit as that error does.
+		e.out.Errorf("no notification was accepted: %v", r.FirstErr)
+		return cli.ExitFor(r.FirstErr)
+	case r.FirstErr != nil:
+		e.out.Errorf("%d rejected; the first because: %v", r.Rejected, r.FirstErr)
 		return cli.ExitFailed
 	case !ok:
 		return cli.ExitFailed

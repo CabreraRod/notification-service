@@ -18,6 +18,11 @@ type BurstResult struct {
 	Dead      int      `json:"dead"`
 	InFlight  int      `json:"in_flight"`
 	IDs       []string `json:"ids"`
+
+	// FirstErr is why the first rejected send was rejected: an
+	// *UnreachableError, or an *APIError with the API's message.
+	FirstErr   error  `json:"-"`
+	FirstError string `json:"first_error,omitempty"` // FirstErr's text, for --json
 }
 
 // Burst sends n webhooks to recipient with up to concurrency requests at a
@@ -38,13 +43,20 @@ func Burst(ctx context.Context, c *Client, n, concurrency int, recipient string,
 		mu.Lock()
 		defer mu.Unlock()
 		r.Sent++
-		if err != nil || res.HTTPStatus >= 300 {
+		if err == nil && res.HTTPStatus >= 300 {
+			err = &APIError{HTTPStatus: res.HTTPStatus, Message: res.Error, Field: res.Field}
+		}
+		if err != nil {
 			r.Rejected++
+			if r.FirstErr == nil && ctx.Err() == nil {
+				r.FirstErr, r.FirstError = err, err.Error()
+			}
 			return
 		}
 		r.Accepted++
 		ids[i] = res.ID
 	})
+	r.IDs = make([]string, 0, n) // [] rather than null in JSON
 	for _, id := range ids {
 		if id != "" {
 			r.IDs = append(r.IDs, id)

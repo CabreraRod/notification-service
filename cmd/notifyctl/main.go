@@ -55,13 +55,24 @@ Exit codes: 0 ok, 1 rejected or dead, 2 usage error, 3 unreachable or timed out.
 type globals struct {
 	api, apiKey, receiver, prometheus, workerReceiver string
 	json, noColor                                     bool
+
+	// apiKeyFlag is --api-key as given. It has no default, so -h never
+	// prints the key that came from NOTIFYCTL_API_KEY; apply copies it.
+	apiKeyFlag string
+}
+
+// apply makes a given --api-key win over the environment and the default.
+func (g *globals) apply() {
+	if g.apiKeyFlag != "" {
+		g.apiKey = g.apiKeyFlag
+	}
 }
 
 // bind registers the global flags on fs, with the current values as defaults,
 // so they can come before or after the command name.
 func (g *globals) bind(fs *flag.FlagSet) {
 	fs.StringVar(&g.api, "api", g.api, "API address")
-	fs.StringVar(&g.apiKey, "api-key", g.apiKey, "API key")
+	fs.StringVar(&g.apiKeyFlag, "api-key", "", "API key (default: NOTIFYCTL_API_KEY, else dev-api-key)")
 	fs.StringVar(&g.receiver, "receiver", g.receiver, "fake receiver address, as seen from here")
 	fs.StringVar(&g.prometheus, "prometheus", g.prometheus, "Prometheus address")
 	fs.StringVar(&g.workerReceiver, "receiver-url-for-worker", g.workerReceiver, "fake receiver address, as the worker sees it")
@@ -108,6 +119,7 @@ func (e *env) parse(fs *flag.FlagSet, args []string) ([]string, int, bool) {
 			}
 			return nil, cli.ExitUsage, false
 		}
+		e.g.apply()
 		args = fs.Args()
 		if len(args) == 0 {
 			break
@@ -171,6 +183,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		}
 		return cli.ExitUsage
 	}
+	e.g.apply()
 	rest := fs.Args()
 	if len(rest) == 0 {
 		fmt.Fprint(stderr, usage)

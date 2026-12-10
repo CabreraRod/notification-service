@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"strings"
 	"time"
 
 	"notification-service/internal/cli"
@@ -52,10 +53,10 @@ func follow(ctx context.Context, e *env, id string, w waitFlags) int {
 	n, err := cli.Follow(ctx, e.client, id, w.interval, e.out.FollowLine)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		e.out.Errorf("gave up after %s; last status %s", w.timeout, statusOr(n))
+		e.out.Errorf("gave up after %s; last status %s%s", w.timeout, statusOr(n), lastError(err))
 		return cli.ExitUnreachable
 	case errors.Is(err, context.Canceled):
-		e.out.Errorf("interrupted; last status %s", statusOr(n))
+		e.out.Errorf("interrupted; last status %s%s", statusOr(n), lastError(err))
 		return cli.ExitUnreachable
 	case err != nil:
 		return e.fail(err)
@@ -68,6 +69,14 @@ func follow(ctx context.Context, e *env, id string, w waitFlags) int {
 		return cli.ExitFailed
 	}
 	return cli.ExitOK
+}
+
+// lastError returns the "(last error: …)" Follow adds to a context error, if any.
+func lastError(err error) string {
+	if _, rest, ok := strings.Cut(err.Error(), " (last error: "); ok {
+		return " (last error: " + rest
+	}
+	return ""
 }
 
 func statusOr(n cli.Notification) string {
