@@ -213,8 +213,8 @@ func TestRun_FollowExitCodes(t *testing.T) {
 		}
 	}
 	api := newFakeAPI(t, "retrying")
-	code, _, errOut := notifyctl(t, nil, "--api", api.URL, "follow", "x", "--interval", "1ms", "--timeout", "30ms")
-	if code != cli.ExitUnreachable || !strings.Contains(errOut, "gave up after 30ms; last status retrying") {
+	code, _, errOut := notifyctl(t, nil, "--api", api.URL, "follow", "x", "--interval", "1ms", "--timeout", "300ms")
+	if code != cli.ExitUnreachable || !strings.Contains(errOut, "gave up after 300ms; last status retrying") {
 		t.Errorf("timeout: exit %d, stderr %q", code, errOut)
 	}
 }
@@ -248,5 +248,57 @@ func TestRun_NoColorWhenNotATerminal(t *testing.T) {
 	_, out, _ := notifyctl(t, nil, "--api", api.URL, "status", "x")
 	if strings.Contains(out, "\x1b[") {
 		t.Errorf("escape codes in output to a buffer: %q", out)
+	}
+}
+
+// Ctrl+C mid-wait: the state so far is printed and the exit code is 3. The
+// fake API cancels the run's context on the second status read, once the
+// first answer has reached the CLI, as pressing Ctrl+C would.
+func TestRun_InterruptPrintsStateSoFar(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		wantErr    string
+		wantStdout string
+	}{
+		{[]string{"follow", "x"}, "interrupted; last status retrying", ""},
+		{[]string{"burst", "3"}, "interrupted", "in flight 3"},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var posts, gets int
+		var mu sync.Mutex
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodPost {
+				mu.Lock()
+				posts++
+				n := posts
+				mu.Unlock()
+				w.WriteHeader(http.StatusAccepted)
+				fmt.Fprintf(w, `{"id":"n-%d","status":"accepted"}`, n)
+				return
+			}
+			mu.Lock()
+			gets++
+			second := gets == 2
+			mu.Unlock()
+			if second {
+				cancel()
+			}
+			fmt.Fprint(w, `{"id":"x","status":"retrying","attempt_count":1,"attempts":[]}`)
+		}))
+		var out, errOut bytes.Buffer
+		args := append([]string{"--api", api.URL}, append(tc.args, "--interval", "1ms")...)
+		code := run(ctx, args, &out, &errOut, envFrom(nil))
+		api.Close()
+		cancel()
+		if code != cli.ExitUnreachable {
+			t.Errorf("%v: exit %d, want %d", tc.args, code, cli.ExitUnreachable)
+		}
+		if !strings.Contains(errOut.String(), tc.wantErr) {
+			t.Errorf("%v: stderr %q lacks %q", tc.args, errOut.String(), tc.wantErr)
+		}
+		if !strings.Contains(out.String(), tc.wantStdout) {
+			t.Errorf("%v: stdout %q lacks %q", tc.args, out.String(), tc.wantStdout)
+		}
 	}
 }

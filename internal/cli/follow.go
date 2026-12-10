@@ -39,6 +39,7 @@ func Follow(ctx context.Context, c *Client, id string, interval time.Duration, o
 				}
 			}
 			last, seen = n, true
+			lastUnreachable = nil // the API is back: an earlier outage is not why we stop
 			if IsTerminal(n.Status) {
 				return n, nil
 			}

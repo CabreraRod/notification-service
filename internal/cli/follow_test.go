@@ -33,7 +33,7 @@ func TestFollow_StopsAtTerminalAndReportsChanges(t *testing.T) {
 
 func TestFollow_ContextCancelled(t *testing.T) {
 	api := newFakeAPI(t, func(string, int) (string, int) { return "retrying", 1 })
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	n, err := Follow(ctx, &Client{API: api.URL}, "n-1", 5*time.Millisecond, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -101,6 +101,27 @@ func TestFollow_DeadlineDuringRequestKeepsLastError(t *testing.T) {
 	_, err := Follow(ctx, c, "x", time.Millisecond, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "last error: cannot reach") {
 		t.Fatalf("err = %q, want DeadlineExceeded naming the last failure", err)
+	}
+}
+
+// Once the API answers again, an outage earlier in the wait is no longer the
+// reason for giving up and must not be reported as one.
+func TestFollow_RecoveredAPIClearsLastError(t *testing.T) {
+	var calls atomic.Int32
+	c := &Client{API: "http://api", HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		if calls.Add(1) == 2 {
+			return nil, errNetDown
+		}
+		return jsonResponse(`{"id":"x","status":"retrying","attempt_count":1}`), nil
+	})}}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err := Follow(ctx, c, "x", 5*time.Millisecond, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "last error") {
+		t.Fatalf("err = %q, want a bare DeadlineExceeded: the API answered after the outage", err)
+	}
+	if calls.Load() < 3 {
+		t.Fatalf("calls = %d, want reads after the outage", calls.Load())
 	}
 }
 
