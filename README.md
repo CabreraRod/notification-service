@@ -196,22 +196,160 @@ each attempt and each outbound HTTP call. Logs are JSON with `trace_id` and
 Every endpoint, header, status code and error is in the
 [API reference](docs/api.md).
 
-### Try it with notifyctl
+### Try it with notifyctl, step by step
 
 `notifyctl` wraps the same requests: send, follow a notification through its
-retries, send a burst and check none got lost, read the metrics. It runs from
-the compose network, so Docker is still all you need
-([all commands](docs/api.md#notifyctl)):
+retries, send a burst and check none got lost, read the metrics. It runs inside
+the compose network, so Docker is still all you need. Every flag and command is
+in the [notifyctl reference](docs/api.md#notifyctl).
+
+**1. Start the stack** and wait until every service is healthy:
 
 ```sh
-docker compose run --rm notifyctl send --mode fail_first --follow   # 500, retry after ~10s, delivered
-docker compose run --rm notifyctl burst 200                         # 200 sent, 200 delivered
-docker compose run --rm notifyctl metrics                           # counters, lag, end-to-end p50/p99
-docker compose run --rm notifyctl receiver stats                    # what the receiver got, duplicates
+docker compose up --build -d --wait
 ```
 
-Exit codes make it usable in scripts: 0 ok, 1 rejected or `dead`, 2 usage
-error, 3 unreachable or timed out; `--json` prints only JSON.
+**2. Make a shortcut**, so the steps below read `notifyctl …` instead of
+`docker compose --progress quiet run --rm notifyctl …` (`--progress quiet`
+hides Compose's container lines). Run it in the repository folder:
+
+```powershell
+# PowerShell
+function notifyctl { docker compose --progress quiet run --rm notifyctl @args }
+```
+
+```sh
+# bash / zsh
+notifyctl() { docker compose --progress quiet run --rm notifyctl "$@"; }
+```
+
+With Go installed you can skip Docker for the CLI itself: `go run ./cmd/notifyctl …`
+from the host reaches the same stack on `localhost`.
+
+**3. Check that the API is up:**
+
+```
+$ notifyctl health
+healthz 200  readyz 200
+```
+
+**4. Send a notification and follow it.** Without options it goes to the fake
+receiver, which answers 200:
+
+```
+$ notifyctl send --follow
+HTTP 202  key notifyctl-dca43333-…  id 08bb3462-…  status accepted
+  16:32:10  accepted
+  16:32:11  delivered   #1 success         200      2ms  16:32:10
+```
+
+**5. Watch a retry.** `--mode` tells the fake receiver how to answer. With
+`fail_first` it returns 500 once, the worker retries about 10 s later, and the
+second attempt succeeds:
+
+```
+$ notifyctl send --mode fail_first --follow
+  16:32:14  accepted
+  16:32:15  retrying    #1 retryable_error 500      1ms  16:32:14  HTTP 500
+  16:32:23  delivered   #2 success         200      1ms  16:32:23
+```
+
+**6. Watch a permanent failure.** A 400 is not retried: the notification goes
+straight to `dead` and onto the DLQ, and `notifyctl` exits 1:
+
+```
+$ notifyctl send --mode 400 --follow
+  16:32:27  dead        #1 permanent_error 400      0ms  16:32:26  HTTP 400
+```
+
+The other modes are `500` and `timeout`: both retry through every tier, which
+takes about 11 minutes before `dead`. Look at any notification again later with
+`notifyctl status <id>`.
+
+**7. Try idempotency.** Send twice with the same key and the same payload: the
+second answer is the original notification, not a new one. Change the payload
+and the key is refused:
+
+```
+$ notifyctl send --key order-42 --payload '{"order":42}'
+HTTP 202  key order-42  id 1b77991f-…  status accepted
+$ notifyctl send --key order-42 --payload '{"order":42}'
+HTTP 200  replayed  key order-42  id 1b77991f-…  status delivered
+$ notifyctl send --key order-42 --payload '{"order":43}'
+HTTP 422  Idempotency-Key: this key was already used with a different request body  key order-42
+```
+
+**8. Send an email.** It lands in Mailpit at http://localhost:8025:
+
+```
+$ notifyctl send --channel email --to user@example.com --subject Welcome --body "Hi there"
+HTTP 202  key notifyctl-8492086e-…  id 9cc21b4a-…  status accepted
+```
+
+**9. Send a burst and check nothing got lost.** `burst` sends them all at once,
+waits until each one is `delivered` or `dead`, and compares the result with
+what the mode predicts:
+
+```
+$ notifyctl burst 100
+sending 100 to http://fakereceiver:8090/hook?mode=ok ...
+  16:32:41  delivered 0/100  dead 0  in flight 100
+  16:32:42  delivered 100/100  dead 0  in flight 0
+
+sent 100, accepted 100, rejected 0, delivered 100, dead 0, in flight 0
+as expected: all delivered
+```
+
+Then ask the receiver what it got. Duplicates are allowed (delivery is at least
+once), but there should be none here. `notifyctl receiver reset` clears the
+counters before a new run:
+
+```
+$ notifyctl receiver stats
+received 103  unique 103  duplicates 0
+```
+
+**10. Read the metrics** that Prometheus collected. It scrapes every 5 s, so
+wait a few seconds after sending:
+
+```
+$ notifyctl metrics
+             accepted  delivered       dead
+webhook           104        103          1
+email               1          1          0
+total             105        104          1
+
+attempts   success 104  retryable_error 1  permanent_error 1
+consumer lag  0
+end to end (last 5 min)  p50 172ms  p99 250ms
+```
+
+The same numbers are in Grafana (http://localhost:3000), and each notification
+is one trace in Jaeger (http://localhost:16686).
+
+**11. Use it in scripts.** The exit code says how it went: 0 ok, 1 rejected or
+`dead`, 2 usage error, 3 unreachable or timed out. `--json` prints only JSON on
+stdout:
+
+```powershell
+# PowerShell
+$id = (notifyctl --json send | ConvertFrom-Json).id
+notifyctl follow $id
+if ($LASTEXITCODE -ne 0) { "not delivered" }
+(notifyctl --json burst 20 | ConvertFrom-Json).ok   # True when all 20 were delivered
+```
+
+```sh
+# bash / zsh
+notifyctl burst 50 > /dev/null && echo "all 50 delivered"
+notifyctl send --mode 400 --follow > /dev/null || echo "exit $?: ended dead"
+```
+
+**12. Stop the stack** when you are done:
+
+```sh
+docker compose down
+```
 
 ## Verifying a webhook
 
