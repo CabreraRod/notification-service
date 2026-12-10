@@ -35,7 +35,7 @@ func (p *Printer) paint(code, s string) string {
 
 // status colours a status word: green delivered, red dead, yellow the rest.
 func (p *Printer) status(s string) string {
-	switch s {
+	switch strings.TrimSpace(s) { // s may be padded for alignment
 	case "delivered":
 		return p.paint(ansiGreen, s)
 	case "dead":
@@ -132,6 +132,19 @@ func (p *Printer) attempt(a Attempt) string {
 		s += "  " + p.paint(ansiDim, *a.Error)
 	}
 	return s
+}
+
+// FollowLine prints one step while following: the time, the status and the
+// latest attempt. Nothing in JSON mode, where only the final result prints.
+func (p *Printer) FollowLine(n Notification) {
+	if p.JSON {
+		return
+	}
+	line := fmt.Sprintf("  %s  %s", time.Now().Format(time.TimeOnly), p.status(fmt.Sprintf("%-10s", n.Status)))
+	if len(n.Attempts) > 0 {
+		line += "  " + p.attempt(n.Attempts[len(n.Attempts)-1])
+	}
+	fmt.Fprintln(p.Out, line)
 }
 
 // Health prints the API's health endpoints.

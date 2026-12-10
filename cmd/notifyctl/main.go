@@ -31,6 +31,7 @@ Usage: notifyctl [global flags] <command> [flags]
 Commands:
   send          submit one notification
   status <id>   show a notification and its attempts
+  follow <id>   print each change until it is delivered or dead
   health        check the API's /healthz and /readyz
 
 Global flags (also accepted after the command):
@@ -140,6 +141,7 @@ func commands() map[string]command {
 	return map[string]command{
 		"send":   cmdSend,
 		"status": cmdStatus,
+		"follow": cmdFollow,
 		"health": cmdHealth,
 	}
 }

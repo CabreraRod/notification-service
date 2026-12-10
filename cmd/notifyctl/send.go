@@ -18,12 +18,18 @@ func cmdSend(ctx context.Context, e *env, args []string) int {
 	subject := fs.String("subject", "Hello from notifyctl", "email subject")
 	body := fs.String("body", "Sent by notifyctl.", "email body")
 	key := fs.String("key", "", "Idempotency-Key (default: a new one)")
+	followIt := fs.Bool("follow", false, "then follow it until delivered or dead")
+	var w waitFlags
+	w.bind(fs)
 	pos, code, ok := e.parse(fs, args)
 	if !ok {
 		return code
 	}
 	if len(pos) > 0 {
 		return e.usageError(fs, "unexpected argument %q", pos[0])
+	}
+	if code, ok := w.check(e, fs); !ok {
+		return code
 	}
 
 	req := cli.SendRequest{Channel: *channel}
@@ -67,9 +73,15 @@ func cmdSend(ctx context.Context, e *env, args []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	e.out.Send(res)
+	// With --json --follow, stdout carries one document: the final notification.
+	if !*followIt || !e.g.json || res.HTTPStatus >= 400 {
+		e.out.Send(res)
+	}
 	if res.HTTPStatus >= 400 {
 		return cli.ExitFailed
+	}
+	if *followIt {
+		return follow(ctx, e, res.ID, w)
 	}
 	return cli.ExitOK
 }
