@@ -181,6 +181,8 @@ Statuses:
 | `delivered` | The webhook answered 2xx, or the SMTP server accepted the email. | yes |
 | `dead` | A permanent error, or 4 attempts failed. The message is on `notifications.dlq`. | yes |
 
+![Status lifecycle: accepted → delivering → delivered, retrying (back to delivering after 10s, 1m, 10m) or dead](diagrams/status-lifecycle.png)
+
 Which failures are retried: webhook 5xx, 408, 429, timeouts (5 s) and
 connection errors; SMTP 4xx. Everything else is permanent. Retries wait about
 10 s, 1 min and 10 min (±20%), so a notification gets at most 4 attempts.
@@ -257,6 +259,8 @@ Inside the compose network the worker reaches it as `http://fakereceiver:8090`.
 `notifyctl` is a CLI for trying all of the above by hand: send a notification,
 watch it retry, send a burst and check none got lost, read the metrics. It only
 uses the HTTP endpoints on this page.
+
+![notifyctl: each command and menu section, and the service it talks to (API, Prometheus or the fake receiver)](diagrams/notifyctl.png)
 
 ### Running it
 
