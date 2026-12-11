@@ -4,6 +4,15 @@ The HTTP API of `cmd/api`, plus the tools around it for trying it out: the fake
 webhook receiver and the `notifyctl` CLI. Every example below was run against
 `docker compose up`; ids and times will differ on your machine.
 
+The same API is described in OpenAPI 3.0 in
+[`openapi/openapi.yaml`](../openapi/openapi.yaml). The running API serves it at
+`GET /openapi.yaml` and renders it with Swagger UI at `GET /docs`
+(http://localhost:8080/docs locally): click **Authorize**, enter `dev-api-key`,
+and **Try it out** sends real requests. Its assets are built into the binary, so
+it works offline. The tests in `internal/api` keep the spec and the code in
+step: a route missing from the spec, a documented response the handlers never
+produce, or a response that doesn't match its schema fails them.
+
 - [Authentication](#authentication)
 - [POST /v1/notifications](#post-v1notifications)
 - [GET /v1/notifications/{id}](#get-v1notificationsid)
@@ -30,7 +39,7 @@ Www-Authenticate: Bearer realm="notification-service"
 {"error":"missing or invalid API key"}
 ```
 
-`/healthz`, `/readyz` and `/metrics` need no key.
+`/healthz`, `/readyz`, `/metrics`, `/openapi.yaml` and `/docs` need no key.
 
 ## Errors
 

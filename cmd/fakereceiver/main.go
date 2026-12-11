@@ -5,7 +5,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,36 +20,58 @@ import (
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "fakereceiver")
-	if err := run(logger); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	cfg, addr, err := loadConfig()
+	if err == nil {
+		err = run(ctx, cfg, addr, logger)
+	}
+	if err != nil {
 		logger.Error("fakereceiver stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+// loadConfig reads the environment: WEBHOOK_SECRET (required), LATENCY,
+// FAIL_5XX_RATE, FAIL_4XX_RATE, TIMEOUT_RATE and HTTP_ADDR.
+func loadConfig() (fakereceiver.Config, string, error) {
 	secret, err := config.Required("WEBHOOK_SECRET")
 	if err != nil {
-		return err
+		return fakereceiver.Config{}, "", err
 	}
 	cfg := fakereceiver.Config{Secret: []byte(secret)}
 	if cfg.Latency, err = config.Duration("LATENCY", 0); err != nil {
-		return err
+		return fakereceiver.Config{}, "", err
 	}
-	if cfg.Fail5xxRate, err = config.Float("FAIL_5XX_RATE", 0); err != nil {
-		return err
+	if cfg.Latency < 0 {
+		return fakereceiver.Config{}, "", fmt.Errorf("config: LATENCY=%s must not be negative", cfg.Latency)
 	}
-	if cfg.Fail4xxRate, err = config.Float("FAIL_4XX_RATE", 0); err != nil {
-		return err
+	for _, r := range []struct {
+		key  string
+		dest *float64
+	}{{"FAIL_5XX_RATE", &cfg.Fail5xxRate}, {"FAIL_4XX_RATE", &cfg.Fail4xxRate}, {"TIMEOUT_RATE", &cfg.TimeoutRate}} {
+		if *r.dest, err = config.Float(r.key, 0); err != nil {
+			return fakereceiver.Config{}, "", err
+		}
+		// A rate is a fraction: 50 meant as "50%" would fail every request.
+		if *r.dest < 0 || *r.dest > 1 {
+			return fakereceiver.Config{}, "", fmt.Errorf("config: %s=%v must be between 0 and 1", r.key, *r.dest)
+		}
 	}
-	if cfg.TimeoutRate, err = config.Float("TIMEOUT_RATE", 0); err != nil {
-		return err
+	addr, err := config.ListenAddr("HTTP_ADDR", ":8090")
+	if err != nil {
+		return fakereceiver.Config{}, "", err
 	}
-	addr := config.String("HTTP_ADDR", ":8090")
+	return cfg, addr, nil
+}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	srv := &http.Server{Addr: addr, Handler: fakereceiver.New(cfg), ReadHeaderTimeout: 5 * time.Second}
+// run serves on addr until ctx is done, then shuts down gracefully.
+func run(ctx context.Context, cfg fakereceiver.Config, addr string, logger *slog.Logger) error {
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: fakereceiver.New(cfg), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -55,9 +79,9 @@ func run(logger *slog.Logger) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	logger.Info("listening", "addr", addr, "latency", cfg.Latency,
+	logger.Info("listening", "addr", ln.Addr().String(), "latency", cfg.Latency,
 		"fail_5xx_rate", cfg.Fail5xxRate, "fail_4xx_rate", cfg.Fail4xxRate, "timeout_rate", cfg.TimeoutRate)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
