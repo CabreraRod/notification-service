@@ -145,6 +145,7 @@ startup.
 | What | Where |
 |---|---|
 | API (key `dev-api-key`) | http://localhost:8080 |
+| API docs (Swagger UI) | http://localhost:8080/docs |
 | Grafana dashboard (anonymous read-only) | http://localhost:3000 |
 | Jaeger traces | http://localhost:16686 |
 | Prometheus | http://localhost:9090 |
@@ -200,7 +201,11 @@ each attempt and each outbound HTTP call. Logs are JSON with `trace_id` and
 `notification_id`.
 
 Every endpoint, header, status code and error is in the
-[API reference](docs/api.md).
+[API reference](docs/api.md). The same API is described in OpenAPI 3.0 in
+[`openapi/openapi.yaml`](openapi/openapi.yaml); the running API serves it at
+`/openapi.yaml` and renders it with Swagger UI at
+[localhost:8080/docs](http://localhost:8080/docs), where **Authorize** takes the
+key (`dev-api-key`) and **Try it out** sends real requests.
 
 ### Try it with notifyctl, step by step
 
@@ -523,8 +528,9 @@ Testcontainers fail with "failed to create Docker provider"; `-p 2` avoided it h
 
 | Kind | Where | What it covers |
 |---|---|---|
-| Unit | `internal/...`, `cmd/notifyctl` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics; notifyctl's clients, follow and burst, flags and exit codes |
-| Integration | `internal/store`, `internal/outbox`, `internal/dispatch`, `internal/kafka`, `internal/delivery/email` | real Postgres, Redpanda and Mailpit: idempotency races, SKIP LOCKED, crash scenarios, consumer commit and resume, consumer lag |
+| Unit | `internal/...`, `cmd/...` | validation, request hashing, signing, classification, backoff, routing, the processor's ordering, metrics, the Kafka message format, each binary's configuration; notifyctl's clients, follow and burst, flags and exit codes |
+| Contract | `internal/api` | every API route is in `openapi/openapi.yaml`, and every response it documents is produced by the real handlers and matches its schema (on a fake store, and with `-tags=integration` on real Postgres) |
+| Integration | `internal/api`, `internal/store`, `internal/outbox`, `internal/dispatch`, `internal/kafka`, `internal/delivery/email` | real Postgres, Redpanda and Mailpit: idempotency races, SKIP LOCKED, crash scenarios, consumer commit and resume, consumer lag |
 | End to end | `test/e2e` | the whole pipeline in-process: happy path, retry then success, DLQ, permanent failure, duplicate dispatch, relay restart with 100 notifications, a hanging receiver not delaying healthy ones, email, one trace across services, and the same pipeline driven through notifyctl's client |
 
 CI (`.github/workflows/ci.yml`) runs lint, unit and integration tests with `-race`,
@@ -534,7 +540,8 @@ and builds the images on every push and pull request.
 
 ```
 cmd/{api,relay,worker,fakereceiver,notifyctl}   binaries
-internal/api            HTTP handlers, validation, auth
+internal/api            HTTP handlers, validation, auth, the docs routes
+openapi/                the OpenAPI spec, embedded in the API
 internal/cli            notifyctl's clients (API, fake receiver, Prometheus), follow and burst
 internal/tui            notifyctl's full-screen menu, on the same clients
 internal/store          Postgres access: create (idempotent), claim, complete

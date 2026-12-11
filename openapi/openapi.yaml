@@ -1,0 +1,436 @@
+openapi: 3.0.3
+info:
+  title: notification-service API
+  version: 1.0.0
+  description: |
+    Accepts notifications and reports their delivery. A notification is written
+    together with its outbox row in one transaction, so `202 Accepted` means it
+    will end `delivered` or `dead`; it is never lost.
+
+    Delivery is asynchronous and at least once: webhooks are retried after about
+    10 s, 1 min and 10 min (±20%), so a notification gets at most 4 attempts.
+
+    Routes under `/v1` need the API key as a bearer token. Locally, with
+    `docker compose up`, the key is `dev-api-key`.
+
+    More detail and worked examples: `docs/api.md` in the repository.
+servers:
+  - url: http://localhost:8080
+    description: docker compose up
+tags:
+  - name: notifications
+    description: Submit a notification and read its status.
+  - name: operations
+    description: Health checks and metrics. No API key needed.
+
+paths:
+  /v1/notifications:
+    post:
+      tags: [notifications]
+      operationId: createNotification
+      summary: Submit a notification
+      description: |
+        Validates the request and stores the notification with its outbox row in
+        one transaction. The body is read as JSON whatever `Content-Type` says,
+        is limited to 1 MiB, and unknown fields are rejected.
+
+        **Idempotency.** The `Idempotency-Key` and a fingerprint of the body
+        (channel, recipient and payload, with payload keys in any order) are
+        stored together. The same key with the same body returns `200` with the
+        original id and its current status; with a different body, `422`.
+        Concurrent requests with the same key resolve to one notification.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequest'
+            examples:
+              webhook:
+                summary: Webhook to the local fake receiver
+                value:
+                  channel: webhook
+                  recipient: http://fakereceiver:8090/hook
+                  payload: {order: "123"}
+              webhookRetry:
+                summary: Webhook that fails once, then succeeds
+                value:
+                  channel: webhook
+                  recipient: http://fakereceiver:8090/hook?mode=fail_first&n=1
+                  payload: {order: "123"}
+              email:
+                summary: Email (shows up in Mailpit on :8025)
+                value:
+                  channel: email
+                  recipient: user@example.com
+                  payload: {subject: Your order shipped, body: It arrives on Friday.}
+      responses:
+        '202':
+          description: Accepted. The notification will be delivered or end `dead`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateResponse'
+              example: {id: 51b9862c-2a95-4f8d-a016-58d31a4ac8a3, status: accepted}
+        '200':
+          description: |
+            Replay: this key was already used with the same body. Nothing new is
+            created; the body has the original id and its current status.
+          headers:
+            Idempotent-Replayed:
+              description: Always `true` on a replay.
+              schema: {type: string, enum: ['true']}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateResponse'
+              example: {id: 51b9862c-2a95-4f8d-a016-58d31a4ac8a3, status: delivered}
+        '400':
+          description: Validation failed; `field` says where.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                missingKey:
+                  value: {error: header is required, field: Idempotency-Key}
+                badChannel:
+                  value: {error: 'must be "webhook" or "email"', field: channel}
+                badURL:
+                  value: {error: must be an absolute http or https URL, field: recipient}
+                emailWithoutBody:
+                  value: {error: is required and must be a string for email, field: payload.body}
+                unknownField:
+                  value: {error: 'invalid JSON: json: unknown field "extra"', field: body}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: The body is over 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: request body exceeds 1 MiB, field: body}
+        '422':
+          description: The key was already used with a different body. Nothing was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: this key was already used with a different request body, field: Idempotency-Key}
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/notifications/{id}:
+    get:
+      tags: [notifications]
+      operationId: getNotification
+      summary: Read a notification and its attempts
+      description: The current status and every delivery attempt, oldest first.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id returned when the notification was submitted.
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+              example:
+                id: 16030a68-2ead-4464-884b-9fcae9bb16b0
+                channel: webhook
+                recipient: http://fakereceiver:8090/hook?mode=fail_first&n=1
+                status: delivered
+                attempt_count: 2
+                created_at: '2026-12-10T04:20:52.418887Z'
+                updated_at: '2026-12-10T04:21:01.057184Z'
+                attempts:
+                  - {attempt: 1, result: retryable_error, http_status: 500, error: HTTP 500,
+                     duration_ms: 3, created_at: '2026-12-10T04:20:52.516743Z'}
+                  - {attempt: 2, result: success, http_status: 200, error: null,
+                     duration_ms: 0, created_at: '2026-12-10T04:21:01.057184Z'}
+        '400':
+          description: The id is not a UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: must be a UUID, field: id}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No notification has this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: notification not found}
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: healthz
+      summary: Liveness
+      description: Answers `200` while the process runs.
+      responses:
+        '200':
+          description: The process is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: ok}
+
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: readyz
+      summary: Readiness
+      description: '`200` when Postgres answers, `503` when it does not.'
+      responses:
+        '200':
+          description: Ready to accept notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: ready}
+        '503':
+          description: Postgres does not answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: unavailable}
+
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: metrics
+      summary: Prometheus metrics
+      description: |
+        The API's metrics in the Prometheus text format, among them
+        `notif_accepted_total` and `notif_http_request_duration_seconds`. The
+        relay and the worker serve their own on `:9101/metrics` and `:9102/metrics`.
+      responses:
+        '200':
+          description: Metrics in the Prometheus text exposition format.
+          content:
+            text/plain:
+              schema: {type: string}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'The API key, sent as `Authorization: Bearer <key>`. Locally: `dev-api-key`.'
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        1–255 printable ASCII characters. Use one key per notification and send
+        the same key when retrying the same request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x20-\x7E]+$'
+      example: order-123-shipped
+
+  responses:
+    Unauthorized:
+      description: Missing or wrong API key.
+      headers:
+        WWW-Authenticate:
+          schema: {type: string}
+          example: Bearer realm="notification-service"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {error: missing or invalid API key}
+    InternalError:
+      description: |
+        The database failed, for example during a restart. Nothing was changed;
+        retrying (with the same `Idempotency-Key` for a POST) is safe.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {error: internal error}
+
+  schemas:
+    CreateRequest:
+      description: A webhook or an email, told apart by `channel`.
+      oneOf:
+        - $ref: '#/components/schemas/WebhookRequest'
+        - $ref: '#/components/schemas/EmailRequest'
+      discriminator:
+        propertyName: channel
+        mapping:
+          webhook: '#/components/schemas/WebhookRequest'
+          email: '#/components/schemas/EmailRequest'
+
+    WebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [channel, recipient, payload]
+      properties:
+        channel:
+          type: string
+          enum: [webhook]
+        recipient:
+          type: string
+          format: uri
+          description: An absolute `http` or `https` URL.
+          example: https://example.com/hooks/orders
+        payload:
+          type: object
+          additionalProperties: true
+          description: POSTed to the recipient as the request body, as given.
+          example: {order: "123"}
+
+    EmailRequest:
+      type: object
+      additionalProperties: false
+      required: [channel, recipient, payload]
+      properties:
+        channel:
+          type: string
+          enum: [email]
+        recipient:
+          type: string
+          format: email
+          description: A bare address like `user@example.com`, without a display name.
+          example: user@example.com
+        payload:
+          type: object
+          additionalProperties: true
+          required: [subject, body]
+          properties:
+            subject:
+              type: string
+              description: The message's subject.
+            body:
+              type: string
+              description: The message's plain-text body.
+
+    CreateResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/Status'
+
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, channel, recipient, status, attempt_count, created_at, updated_at, attempts]
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [webhook, email]
+        recipient:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        attempt_count:
+          type: integer
+          minimum: 0
+          description: Attempts claimed so far, including one in progress.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        attempts:
+          type: array
+          description: Every finished attempt, oldest first. Empty, never null, before the first one.
+          items:
+            $ref: '#/components/schemas/Attempt'
+
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [attempt, result, http_status, error, duration_ms, created_at]
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+        result:
+          type: string
+          enum: [success, retryable_error, permanent_error]
+          description: |
+            `retryable_error` is retried while attempts remain;
+            `permanent_error` goes straight to `dead`.
+        http_status:
+          type: integer
+          nullable: true
+          description: The receiver's status code; null for email and when there was no response.
+        error:
+          type: string
+          nullable: true
+          description: What went wrong; null on success.
+        duration_ms:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+
+    Status:
+      type: string
+      enum: [accepted, delivering, retrying, delivered, dead]
+      description: |
+        - `accepted`: stored, not yet picked up by a worker.
+        - `delivering`: a worker is attempting it now.
+        - `retrying`: an attempt failed with a retryable error; waiting in a retry tier.
+        - `delivered` (final): the webhook answered 2xx, or the SMTP server accepted the email.
+        - `dead` (final): a permanent error, or 4 attempts failed. A copy is on `notifications.dlq`.
+
+    HealthStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready, unavailable]
+
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: What was wrong.
+        field:
+          type: string
+          description: |
+            The request field to blame, when there is one (`body` when the body
+            itself is unusable, `Idempotency-Key` for the header). Left out otherwise.
