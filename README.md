@@ -29,29 +29,35 @@ MP4 versions: [terminal](docs/demo/out/demo.mp4), [dashboards](docs/demo/out/das
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    client([client]) -- "POST /v1/notifications<br/>Idempotency-Key" --> api
-    api -- "one transaction" --> pg[(Postgres<br/>notifications + outbox)]
-    relay -- "FOR UPDATE SKIP LOCKED<br/>publish, await ack, mark" --> pg
-    relay --> dispatch[[notifications.dispatch]]
-    dispatch --> worker
-    worker -- "claim (compare-and-set)<br/>record attempt" --> pg
-    worker -- "signed POST" --> webhook([webhook receiver])
-    worker -- "SMTP" --> smtp([mail server])
-    worker -- "retryable failure" --> r1[[retry.1 · 10s]] --> worker
-    worker -.-> r2[[retry.2 · 1m]] -.-> worker
-    worker -.-> r3[[retry.3 · 10m]] -.-> worker
-    worker -- "permanent / out of retries" --> dlq[[notifications.dlq]]
-```
+![Architecture: client → api → Postgres (notification + outbox) → relay → notifications.dispatch → worker → webhook or SMTP; failures go to retry tiers or the DLQ](docs/diagrams/architecture.png)
 
 | Binary | Role |
 |---|---|
 | `cmd/api` | Validates requests. Writes the notification and its outbox row in one transaction. Serves status and attempt history. |
-| `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. If Kafka is down, a batch fails after 30 s and rolls back instead of holding its transaction open. Several can run side by side. |
+| `cmd/relay` | Publishes outbox rows to Kafka and marks them published only after the broker ack. If Kafka is down, a batch fails after 30 s and rolls back instead of holding its transaction open. Several can run side by side (`FOR UPDATE SKIP LOCKED`). |
 | `cmd/worker` | Consumes dispatch and retry topics. Claims each attempt idempotently, delivers it, and routes failures. |
 | `cmd/fakereceiver` | Webhook target with failure modes, used by the tests, the chaos run and the load test. |
 | `cmd/notifyctl` | CLI for trying the stack by hand: send, follow, burst, metrics, or all of it from a full-screen menu ([docs](docs/api.md#notifyctl)). |
+
+### One notification, step by step
+
+A webhook whose receiver answers `500` once. The API answers `202` as soon as
+the notification and its outbox row are committed; everything after that is
+asynchronous. Each attempt is claimed in Postgres before it is sent and
+completed after, so a duplicate Kafka message can't start a second one.
+
+![Sequence: POST, outbox insert, relay publish, attempt 1 fails with 500, retry.1 after 10s, attempt 2 gets 2xx, GET shows delivered](docs/diagrams/sequence-retry.png)
+
+### Status lifecycle
+
+The `status` that `GET /v1/notifications/{id}` returns. `delivered` and `dead`
+are final; a dead notification also has a copy in `notifications.dlq` with the
+last error.
+
+![Status lifecycle: accepted → delivering → delivered, retrying (back to delivering after 10s, 1m, 10m) or dead](docs/diagrams/status-lifecycle.png)
+
+The diagrams are images exported from Whimsical; [docs/diagrams](docs/diagrams/README.md)
+says how to update them.
 
 Design and decisions: [design spec](docs/superpowers/specs/2026-12-04-notification-service-design.md),
 [ADR-0001 outbox + Kafka](docs/adr/0001-outbox-and-kafka-vs-postgres-queue.md),
@@ -202,6 +208,8 @@ Every endpoint, header, status code and error is in the
 retries, send a burst and check none got lost, read the metrics. It runs inside
 the compose network, so Docker is still all you need. Every flag and command is
 in the [notifyctl reference](docs/api.md#notifyctl).
+
+![notifyctl: each command and menu section, and the service it talks to (API, Prometheus or the fake receiver)](docs/diagrams/notifyctl.png)
 
 **Prefer a menu?** Run `notifyctl` with no command in a terminal and it opens a
 full-screen menu: pick a section with ↑/↓ or its number, Enter to open it, Esc
@@ -541,4 +549,5 @@ migrations/             SQL schema
 deploy/                 Prometheus and Grafana provisioning
 chaos/  loadtest/       fault-injection run and k6 load test, with recorded results
 docs/adr/               architecture decision records
+docs/diagrams/          architecture, sequence, status and notifyctl diagrams
 ```
